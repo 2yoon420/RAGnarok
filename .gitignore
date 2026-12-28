@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# RAGnarok 프로젝트
+# 개인 설정
+CLAUDE.local.md
+
+# 벡터 DB (다시 만들 수 있음)
+chroma_db/
+
+# 운영체제
+.DS_Store
