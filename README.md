@@ -114,6 +114,8 @@ API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다. 설�
 | `develop` | 팀원의 기능을 모으는 곳. 기본 브랜치 |
 | `Feat/[기능이름]` | 각자 기능을 개발하는 곳. 예: `Feat/rag-search` |
 
+`main`과 `develop`은 GitHub 규칙으로 보호되어 바로 push하면 거절됩니다. 모든 변경은 PR로 합칩니다.
+
 1. 최신 `develop`에서 브랜치를 만듭니다.
 
    ```bash

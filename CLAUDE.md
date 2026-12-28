@@ -108,7 +108,7 @@ RAGnarok 팀의 부트캠프 프로젝트다. 채용공고 하나를 지원 전�
 
 형상관리 담당은 이후윤이다.
 
-- `main`과 `develop`에 직접 커밋하거나 push하지 않는다.
+- `main`과 `develop`에 직접 커밋하지 않는다. GitHub 규칙으로 보호되어 바로 push하면 거절된다. 모든 변경은 PR로 합친다.
 - 작업 순서: `develop`에서 `git pull` → `Feat/[기능이름]` 만들기 → 개발, push → `develop`으로 PR → 리뷰 → PR을 보낸 사람이 merge → GitHub와 로컬의 브랜치 삭제 → `develop`을 다시 pull
 - 작은 단위로 자주 합친다. 함께 쓰는 파일을 고칠 때는 고칠 범위를 팀에 먼저 알린다.
 - `git push`, PR 만들기, merge, 브랜치 삭제는 사용자가 요청할 때만 한다.
