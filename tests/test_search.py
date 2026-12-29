@@ -5,6 +5,7 @@ import pytest
 from rag import llm, search
 from rag.index import save_chunks
 from rag.schema import CATEGORIES, STATUSES, Source
+from tests.conftest import make_chunk
 
 LIMITS = {"모름": 1, "4명 이하": 1, "5~29명": 5, "30명 이상": 30}
 
@@ -126,3 +127,41 @@ def test_없는_값은_오류이고_받은_값을_보여_주지_않는다(argume
     with pytest.raises(ValueError) as error:
         search.search_laws(*arguments)
     assert "비밀" not in str(error.value)
+
+
+@pytest.fixture
+def wage_store(tmp_path, monkeypatch):
+    names = [search.MINIMUM_WAGE_COUNTED, search.MINIMUM_WAGE_RATE, "가", "나", "다"]
+    texts = ["식대를 넣는다", "비율은 0", "식대 가", "식대 나", "식대 다"]
+    save_chunks([make_chunk(n, t, 1) for n, t in zip(names, texts)], tmp_path / "wage")
+    monkeypatch.setenv("CHROMA_DIR", str(tmp_path / "wage"))
+
+
+def sources_named(*names):
+    return [
+        Source(kind="law", title=n, summary=None, text=n, scope="모든 회사", url="u", page=None)
+        for n in names
+    ]
+
+
+@pytest.mark.parametrize(
+    "found, top_k, expected",
+    [
+        (["가", "법", "나"], 5, ["가", "법", "부칙", "나"]),
+        (["법", "가", "나"], 3, ["법", "부칙", "가"]),
+        (["가", "나", "법"], 3, ["가", "법", "부칙"]),
+        (["법", "가", "부칙"], 5, ["법", "가", "부칙"]),
+        (["가", "나"], 5, ["가", "나"]),
+        (["법"], 1, ["법"]),
+    ],
+)
+def test_최저임금_조항에는_부칙을_함께_보여_준다(wage_store, found, top_k, expected):
+    names = {"법": search.MINIMUM_WAGE_COUNTED, "부칙": search.MINIMUM_WAGE_RATE}
+    result = search.add_wage_rate(sources_named(*(names.get(n, n) for n in found)), top_k)
+    assert [source.title for source in result] == [names.get(n, n) for n in expected]
+    assert all(s.text == "비율은 0" for s in result if s.title == names["부칙"] and "부칙" not in found)
+
+
+def test_부칙이_없는_벡터_DB에서도_검색된다():
+    found = sources_named(search.MINIMUM_WAGE_COUNTED)
+    assert search.add_wage_rate(found, 5) == found

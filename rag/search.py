@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, get_args
 
+from langchain_core.documents import Document
 from pydantic import BaseModel
 
 from rag import llm
@@ -12,10 +13,14 @@ from rag.scope import scope_label
 
 QueryMode = Literal["그대로", "고쳐 쓰기", "가상의 조문"]
 
-# 아래 세 값은 임시값이다. 작업 5.3에서 조정용 질문으로 재서 정한다.
-CANDIDATES = 50
-MIN_RERANK_SCORE = 0.1
-QUERY_MODE: QueryMode = "그대로"  # 재기 전에는 LLM을 부르지 않는 방법을 쓴다
+# 아래 세 값은 조정용 질문 15개로 재서 정했다(작업 5.3, 2026-12-29).
+# 20, 50, 100개 모두 정답이 후보에 들어, 가장 작고 빠른 값을 쓴다.
+CANDIDATES = 20
+# 조정용 15개로 정한 0.2가 측정용에서 정답 7개를 버려, 담당자 결정으로 낮췄다(2026-12-29).
+# 측정용 답을 보고 고른 값이므로, 최종 확인은 시험용 11쌍으로 한다.
+MIN_RERANK_SCORE = 0.05
+# 세 방법의 맞힌 수가 같아 LLM을 부르지 않는 방법을 쓴다.
+QUERY_MODE: QueryMode = "그대로"
 
 RERANK_SKIPPED = "재정렬을 하지 않아 관련이 적은 법령이 섞일 수 있습니다."
 
@@ -41,6 +46,12 @@ QUERIES: dict[str, str] = {
     "4대보험": "국민연금, 건강보험, 고용보험, 산업재해보상보험의 가입 대상",
 }
 MISSING_SUFFIX = ". 근로계약을 체결할 때 서면으로 명시하여야 하는 사항"
+
+
+# 최저임금법 제6조제4항만 보면 식대 일부가 최저임금 계산에서 빠지는 것처럼 읽힌다.
+# 그 비율을 2024년부터 0으로 낮춘 부칙은 검색으로 나오지 않아, 이 조항이 나오면 함께 보여 준다.
+MINIMUM_WAGE_COUNTED = "최저임금법 제6조제4항"
+MINIMUM_WAGE_RATE = "최저임금법 부칙(법률 제15666호) 제2조제2항"
 
 
 @dataclass(frozen=True)
@@ -79,17 +90,53 @@ def rewrite_query(query: str, mode: QueryMode) -> str:
     return llm.ask_json("LLM", _PROMPTS[mode], query, _Query).text.strip() or query
 
 
-def _to_source(text: str, metadata: dict) -> Source:
+def find_candidates(vector_query: str, employees: int | None, count: int) -> list[Document]:
+    """벡터 검색으로 후보를 찾는다. employees가 None이면 규모로 거르지 않는다(측정할 때만 쓴다)."""
+    store = open_store()
+    # 검색하기 전에 DB에서 거른다. min_employees가 없는 조각도 여기서 빠진다.
+    size_filter = None if employees is None else {"min_employees": {"$lte": employees}}
+    return llm.call_openai(
+        "EMBEDDING", lambda: store.similarity_search(vector_query, k=count, filter=size_filter)
+    )
+
+
+def rerank_candidates(query: str, found: list[Document]) -> list[tuple[Document, float]]:
+    """후보를 질문과 맞는 순서로 다시 정렬한다."""
+    texts = [
+        text_for_model(d.metadata["title"], d.metadata.get("heading"), d.page_content)
+        for d in found
+    ]
+    return [(found[index], score) for index, score in llm.rerank(query, texts)]
+
+
+def _to_source(document: Document) -> Source:
     """저장된 값만 그대로 옮긴다."""
+    metadata = document.metadata
     return Source(
         kind=metadata["kind"],
         title=metadata["title"],
         summary=None,
-        text=text,
+        text=document.page_content,
         scope=scope_label(metadata["min_employees"]),
         url=metadata["url"],
         page=metadata.get("page"),
     )
+
+
+def add_wage_rate(sources: list[Source], top_k: int) -> list[Source]:
+    """최저임금법 제6조제4항 바로 뒤에 부칙을 붙인다. 자리가 없으면 순위가 가장 낮은 것을 뺀다."""
+    titles = [source.title for source in sources]
+    if MINIMUM_WAGE_COUNTED not in titles or MINIMUM_WAGE_RATE in titles or top_k < 2:
+        return sources
+    saved = open_store().get(where={"title": MINIMUM_WAGE_RATE})
+    if not saved["ids"]:  # 부칙을 넣지 않은 벡터 DB
+        return sources
+    rate = _to_source(Document(saved["documents"][0], metadata=saved["metadatas"][0]))
+    kept = list(sources)
+    if len(kept) >= top_k:
+        kept.pop(-2 if kept[-1].title == MINIMUM_WAGE_COUNTED else -1)
+    place = [source.title for source in kept].index(MINIMUM_WAGE_COUNTED) + 1
+    return [*kept[:place], rate, *kept[place:]]
 
 
 def find_laws(
@@ -101,37 +148,23 @@ def find_laws(
     candidates: int | None = None,
     min_score: float | None = None,
 ) -> LawSearch:
-    """질문으로 법령을 찾는다. 설정을 비우면 위의 임시값을 쓴다."""
+    """질문으로 법령을 찾는다. 설정을 비우면 위의 값을 쓴다."""
     employees = employees_for(company_size)
     if top_k < 1:
         raise ValueError("top_k는 1 이상이어야 합니다")
     candidates = max(CANDIDATES if candidates is None else candidates, top_k)
     min_score = MIN_RERANK_SCORE if min_score is None else min_score
 
-    store = open_store()
-    vector_query = rewrite_query(query, mode or QUERY_MODE)
-    found = llm.call_openai(
-        "EMBEDDING",
-        lambda: store.similarity_search(
-            vector_query,
-            k=candidates,
-            # 검색하기 전에 DB에서 거른다. min_employees가 없는 조각도 여기서 빠진다.
-            filter={"min_employees": {"$lte": employees}},
-        ),
-    )
-    sources = [_to_source(document.page_content, document.metadata) for document in found]
-    if not sources:
+    found = find_candidates(rewrite_query(query, mode or QUERY_MODE), employees, candidates)
+    if not found:
         return LawSearch([], None)
     if not llm.rerank_enabled():
-        return LawSearch(sources[:top_k], RERANK_SKIPPED)
+        sources = [_to_source(document) for document in found[:top_k]]
+        return LawSearch(add_wage_rate(sources, top_k), RERANK_SKIPPED)
     # 지어낸 조문이 아니라 원래 질문과 얼마나 맞는지로 순서를 정한다.
-    documents = [
-        text_for_model(source.title, document.metadata.get("heading"), source.text)
-        for source, document in zip(sources, found)
-    ]
-    ranked = llm.rerank(query, documents)
-    kept = [sources[index] for index, score in ranked if score >= min_score]
-    return LawSearch(kept[:top_k], None)
+    ranked = rerank_candidates(query, found)
+    kept = [_to_source(document) for document, score in ranked if score >= min_score]
+    return LawSearch(add_wage_rate(kept[:top_k], top_k), None)
 
 
 def search_laws(

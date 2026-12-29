@@ -16,7 +16,7 @@ from rag.schema import (
     make_result,
 )
 from rag.scope import HIRING, WHOLE_LAW
-from rag.search import default_query, find_laws
+from rag.search import add_wage_rate, default_query, find_laws
 
 UNKNOWN_SIZE_WARNING = (
     "회사 규모를 몰라 모든 회사에 적용되는 법만 찾았습니다. 규모를 고르면 더 찾을 수 있습니다."
@@ -125,7 +125,8 @@ def _search(
     found = find_laws(default_query(category, status), company_size, TOP_K)
     titles = {source.title for source in change}
     rest = [source for source in found.sources if source.title not in titles]
-    return (change + rest)[:TOP_K], found.warning
+    # 앞에 조항을 더하면서 부칙이 잘렸을 수 있어 다시 붙인다.
+    return add_wage_rate((change + rest)[:TOP_K], TOP_K), found.warning
 
 
 def _find_all_laws(
