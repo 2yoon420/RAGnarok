@@ -321,6 +321,86 @@ def test_다친_이야기가_없으면_산재_보상_조항을_주지_않는다(
         assert [law.title for law in found] == expected, question
 
 
+@pytest.mark.parametrize(
+    ("question", "title", "text", "expected"),
+    [
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "소멸된 연차는 보상할 의무가 없어요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제60조제7항", "안 쓴 연차는 수당으로 지급되지 않아요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제60조제7항", "소멸된 연차의 보상은 원칙적으로 없어요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "회사가 서면으로 촉구했으면 보상할 의무가 없어요.", True),
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "회사가 정해진 절차를 모두 밟았으면 보상할 의무가 없어요.", True),
+        ("안 쓴 연차는요?", "근로기준법 제60조제7항", "회사의 귀책사유로 못 쓴 연차는 소멸되지 않아요.", True),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "노동조합이 있으면 동의를, 없으면 의견을 들어야 해요.", False),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "근로자 과반수의 의견을 들어야 해요.", False),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "불리하게 바꾸려면 근로자 전체의 동의를 받아야 해요.", False),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "불리하게 바꾸려면 근로자 과반수의 동의를 받아야 해요.", True),
+        ("규칙을 바꿀 때는요?", "근로기준법 제94조제1항", "근로자 과반수의 의견을 들어야 해요.", True),
+        ("경비원도 적용되나요?", "근로기준법 제63조", "경비원은 근로시간 규정이 적용돼요.", False),
+        ("경비원도 적용되나요?", "근로기준법 제63조", "경비원은 승인을 받은 경우에만 적용되지 않아요.", True),
+        ("관리자도 적용되나요?", "근로기준법 시행령 제34조", "관리자는 근로시간 규정이 적용되지 않아요.", False),
+        ("관리자도 적용되나요?", "근로기준법 시행령 제34조", "관리ㆍ감독 업무를 하면 적용되지 않아요.", True),
+        ("관리자도 적용되나요?", "근로기준법 제50조제3항", "관리자는 근로시간 규정이 적용돼요.", False),
+        ("관리자도 적용되나요?", "최저임금법 제3조제1항", "관리자는 근로시간 규정이 적용돼요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "법은 조치를 안 한 경우를 명시하고 있지 않아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "임금은 담보채권보다 먼저 받아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "임금은 담보채권보다 먼저 받지 않아요.", True),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "임금은 담보된 채권 외에는 세금보다도 먼저예요.", True),
+        ("회사가 망하면요?", "근로기준법 제38조제2항", "최종 3개월분 임금은 담보채권보다 먼저 받아요.", True),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "초과근로를 하려면 사용자의 동의를 받아야 해요.", False),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "1주에 12시간을 넘겨 일할 수 없어요.", False),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "초과근로가 12시간을 넘으려면 동의를 받아야 해요.", False),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "초과근로는 동의를 받아야 하고 1주 12시간까지예요.", True),
+    ],
+)
+def test_조건을_빠뜨리거나_섞은_문장은_보여_주지_않는다(question, title, text, expected):
+    original = "서면으로 촉구, 의견, 동의, 승인, 12시간, 최종 3개월분, 보상할 의무가 없다"
+    law = ask.Law(title, None, original, 1, "law", None, None)
+    assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), question, {"1": law}, {}, False) is expected
+
+
+def test_읽을_때_주의할_점은_모델에만_준다(model, monkeypatch):
+    title, care = "근로기준법 제60조제1항", "시험용 주의"
+    monkeypatch.setitem(ask.READ_WITH_CARE, title, care)
+    model.sentences = [("연차는 15일이에요.", [title])]
+    result = answer_question("연차는 며칠인가요?", POSTING, CONTRACT, "30명 이상")
+    assert care in model.users[0]
+    assert titles(result) == [title] and care not in str(result)
+
+
+def test_주의할_점을_적은_조항은_늘_함께_본다():
+    always = {title for _, names in ask.ALWAYS_READ for title in names}
+    assert set(ask.READ_WITH_CARE) <= always
+
+
+def test_탄력근무_이야기가_없으면_그_정산_조항을_주지_않는다(monkeypatch):
+    laws = [ask.Law(ask.AVERAGED_HOURS_LAW, None, "원문", 1, "law", None, None)]
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law for law in laws if law.title in titles])
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=laws, warning=None))
+    assert ask._collect_laws("알바가 더 일하면 수당이 붙나요?", "30명 이상", [])[0] == []
+    assert ask._collect_laws("탄력근무 중에 퇴사하면 수당은요?", "30명 이상", [])[0] == laws
+
+
+@pytest.mark.parametrize(
+    ("question", "title"),
+    [
+        ("안 쓴 연차는 없어지나요?", "근로기준법 제61조제1항"),
+        ("못 쓴 연차는 돈으로 받나요?", "근로기준법 제61조제1항"),
+        ("취업규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항"),
+        ("알바인데 더 일하면 수당이 있나요?", "기간제법 제6조제3항"),
+        ("경비원도 근로시간이 정해져 있나요?", "근로기준법 제63조"),
+        ("회사가 파산하면 월급은요?", "근로기준법 제38조제2항"),
+        ("월급이 밀렸는데 회사가 망했어요", "근로기준법 제38조제2항"),
+    ],
+)
+def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title):
+    assert title in [name for words, names in ask.ALWAYS_READ if ask.re.search(words, question) for name in names]
+
+
+def test_연차를_못_쓰게_한다는_질문에는_소멸과_보상_조항을_붙이지_않는다():
+    names = [name for words, names in ask.ALWAYS_READ if ask.re.search(words, "연차를 못 쓰게 해요") for name in names]
+    assert "근로기준법 제60조제1항" in names and "근로기준법 제61조제1항" not in names
+
+
 def test_앞_문장을_빼면_이음말을_다듬는다(model):
     model.sentences = [
         ("이 계약서는 위법이에요.", ["계b"]),

@@ -87,6 +87,20 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
     (r"퇴직금", tuple(f"{RETIREMENT} 제{n}조제1항" for n in (4, 8, 9))),
     (r"연차", (f"{LABOR} 제60조제1항", f"{LABOR} 제60조제2항")),
     (
+        r"연차.*(안 ?쓴|못 ?쓴|안 ?쓰|못 ?쓰(?!게)|남은|남았|남으|미사용|없어|사라|소멸|돈|수당|보상)|(안 ?쓴|못 ?쓴|남은|미사용).*연차",
+        (f"{LABOR} 제60조제7항", f"{LABOR} 제61조제1항", f"{LABOR} 제61조제2항"),
+    ),
+    (r"취업 ?규칙.*(불리|나빠|바꾸|바꿔|바꾼|바뀌|변경|동의)", (f"{LABOR} 제94조제1항",)),
+    (
+        r"(아르바이트|알바|단시간|파트 ?타임|시간제).*(더 ?일|초과|연장|추가|야근|잔업|수당)",
+        (f"{FIXED_TERM} 제6조제1항", f"{FIXED_TERM} 제6조제3항"),
+    ),
+    (r"경비|감시|단속적|관리자|관리직|관리 ?감독", (f"{LABOR} 제63조", f"{LABOR} 시행령 제34조")),
+    (
+        r"(망하|망해|망했|파산|도산|부도|폐업|문을 ?닫).*(월급|임금|급여|퇴직금|돈)|(월급|임금|급여).*(망하|망해|망했|파산|도산|부도|폐업|문을 ?닫)",
+        (f"{LABOR} 제38조제1항", f"{LABOR} 제38조제2항"),
+    ),
+    (
         r"^(?!.*퇴직금).*(월급|임금|급여|주급|시급|알바비).*(안 ?[주줘준]|못 ?받|미지급|체불|밀[리려린]|떼[이먹]|주지 ?않)",
         (f"{LABOR} 제43조제1항", f"{LABOR} 제43조제2항", f"{LABOR} 제107조제1항"),
     ),
@@ -105,6 +119,19 @@ _INJURY = re.compile(
     r"다[치쳐쳤친칠]|부상|상해|질병|질환|아[프파팠픈]|병[원들가]|직업병|산재|산업 ?재해|재해|업무상|사고|요양|장[해애]"
     r"|사망|죽|유족|장례|치료|입원|수술|골절|화상|몸|건강|과로"
 )
+# 탄력적 근로시간제의 정산만 정한 조항. 다른 질문에 주면 모델이 모든 초과근로의 기준으로 잘못 쓴다.
+AVERAGED_HOURS_LAW = f"{LABOR} 제51조의3"
+_AVERAGED_HOURS = re.compile(r"탄력|단위 ?기간|유연 ?근[로무]")
+# 모델이 자주 빠뜨리거나 섞는 조건. 조문 뒤에 붙여 모델에만 주고, 화면의 출처와 근거 확인에는 쓰지 않는다.
+READ_WITH_CARE = {
+    f"{LABOR} 제61조제1항": "보상할 의무가 없는 것은 사용자가 1호와 2호의 조치를 모두 한 때뿐이다. 이 조건 없이 보상할 의무가 없다고 쓰지 않는다.",
+    f"{LABOR} 제94조제1항": "불리하게 바꿀 때는 근로자 과반수의 노동조합이 있으면 그 노동조합의 동의를, 없으면 근로자 과반수의 동의를 받아야 한다. 의견만 듣는 것은 불리하지 않게 바꿀 때다.",
+    f"{FIXED_TERM} 제6조제1항": "12시간은 일하는 시간 전체가 아니라 소정근로시간을 넘긴 초과근로의 한도다. 동의를 받아도 이 한도를 넘길 수 없다.",
+    f"{FIXED_TERM} 제6조제3항": "제1항의 초과근로는 계약으로 정한 소정근로시간을 넘긴 근로다. 하루 8시간이나 1주 40시간을 넘지 않아도 가산한다.",
+    f"{LABOR} 제63조": "3호는 고용노동부장관의 승인을 받은 사람만이다. 경비원처럼 감시하는 일은 승인을 받았는지에 따라 다르다고 쓴다.",
+    f"{LABOR} 시행령 제34조": "직책의 이름이 아니라 실제로 하는 일로 정한다. 관리자라고 모두 제외된다고 쓰지 않고, 관리ㆍ감독 업무를 하는 사람은 제외된다고 쓴다.",
+    f"{LABOR} 제38조제1항": "담보된 채권이 먼저라는 예외는 제2항의 최종 3개월분 임금에는 적용되지 않는다. 둘을 한 문장에 함께 쓴다.",
+}
 SCOPE_LAWS = {  # 법: (적용되는 최소 인원, 적용 범위 조항)
     LABOR: (5, f"{LABOR} 제11조제2항"),
     FIXED_TERM: (5, f"{FIXED_TERM} 제3조제2항"),
@@ -134,7 +161,7 @@ _VERDICT = re.compile(
 # 모델이 자료를 이어 스스로 내린 결론은 자주 틀린다.
 _CONCLUSION = re.compile(r"^(따라서|그러므로|그래서|결론적으로|즉|그 결과)[ ,]|므로|때문에|(내용|조건)이 (돼|되|됩)|않게 (돼|되|됩)|수도 있|실제 근로관계")
 # 앞 문장을 뺐을 때 혼자 남으면 어색한 이음말과, 무엇을 가리키는지 알 수 없는 말
-_CONNECTIVE = re.compile(r"^(하지만|그러나|그렇지만|다만|단|또한|또|그리고|반면|반면에|더불어|예를 들어|같은 법 (시행령 )?제\S+(에 따라|에 따르면))[ ,]+")
+_CONNECTIVE = re.compile(r"^(하지만|그러나|그렇지만|그 뒤에|그 후에|다만|단|또한|또|그리고|반면|반면에|더불어|예를 들어|같은 법 (시행령 )?제\S+(에 따라|에 따르면))[ ,]+")
 _POINTS_BACK = re.compile(r"^(이는|이것은|이를|이때|이 경우|이런 경우|이러한 경우|그 경우)[ ,]|^.{0,30}(도|역시) 같은 (내용|취지)")
 # 근거로 든 자료에 이 낱말이 없는데 쓰면 지어낸 것으로 본다.
 _ONLY_IF_CITED = ("우선", "자동", "무조건", "해석")
@@ -152,10 +179,31 @@ _GIVES_RIGHT = re.compile(r"권리|야 한다|수 있다|유급")
 _RIGHT_FROM_POSTING = re.compile(r"(공고|광고).{0,60}((요구|청구|주장)(을|를)? ?할 (수|권리가) 있|권리(가|를|도) ?(있|가지|가져|갖))")
 # 시효 조항은 "3년간 행사하지 아니하면 소멸한다"고만 적는다. "3년 이내에 청구할 수 있다"는 같은 뜻이다.
 _CLAIM_PERIOD = re.compile(r"\d+ ?년 ?(이내|안|내|동안|간|까지)(에|에만|만)? ?청구")
+# (조항, 이렇게 말하려면, 함께 있어야 하는 말). 조건을 빼면 누구에게나 맞는 것처럼 읽혀 틀린다.
+_NEEDS_CONDITION = (
+    (
+        (f"{LABOR} 제60조제7항", f"{LABOR} 제61조"),
+        re.compile(r"의무(가|는|도)? ?없|(보상|수당|돈)\S* ?(\S+ )?(않|못|없)"),
+        re.compile(r"촉구|촉진|조치|절차|알려|알리|통보|통지"),
+    ),
+    # 조항이 ""이면 어떤 법을 근거로 들었든 본다.
+    ((f"{LABOR} 제63조",), re.compile(r"경비|감시|단속"), re.compile(r"승인")),
+    (("",), re.compile(r"경비.{0,20}근로시간.{0,20}(적용|제외)"), re.compile(r"승인")),
+    (("",), re.compile(r"(관리자|관리직).{0,20}근로시간.{0,20}(적용|제외)"), re.compile(r"감독|업무|하는 일")),
+    # 담보된 채권보다도 먼저인 것은 최종 3개월분 임금과 재해보상금뿐이다.
+    ((f"{LABOR} 제38조",), re.compile(r"담보[^,외]{0,15}(보다|있더라도|있어도)(?!.*않)"), re.compile(r"3개월|재해")),
+    ((f"{FIXED_TERM} 제6조제1항",), re.compile(r"(사용자|회사)의 동의"), re.compile(r"근로자의 동의")),
+    # 12시간은 초과근로의 한도다. 전체 근로시간의 한도로 읽히면 안 된다.
+    ((f"{FIXED_TERM} 제6조제1항",), re.compile(r"12 ?시간"), re.compile(r"(초과|추가|연장) ?근[로무]|소정 ?근로|정한 (근로)?시간")),
+)
+# 동의를 받으면 12시간을 넘겨도 된다는 말. 제6조제1항은 동의를 받아도 12시간까지만 정한다.
+_CONSENT_OVER_LIMIT = re.compile(r"12 ?시간(을|를)? ?(초과|넘)[^,]{0,25}(려면|경우|때)[^,]{0,20}동의")
+# 취업규칙을 불리하게 바꿀 때 필요한 것은 의견이 아니라 동의다. 모델은 노동조합이 없으면 의견만 들으면 된다고 섞는다.
+_OPINION_ONLY = re.compile(r"동의.{0,40}없.{0,40}의견|^(?!.*불리.*동의).*의견|(전체|전원|모든 근로자)의? ?동의")
 # 자료에 없다는 말은 근거를 보여 줄 수 없다.
 _ABSENCE = re.compile(
     r"(내용|규정|제한|조항|조건|언급|명시|항목|기준|요소|사유)(이|가|은|는|도|된 것은|된 바)? ?(별도로 |따로 |전혀 )?"
-    r"(없|적혀 있지 않|확인되지 않|나와 있지 않|(되어|돼) 있지 않)|(되어|돼|적혀|들어) 있지 않|(금지|제한)(하지|하고 있지|되지) 않"
+    r"(없|적혀 있지 않|확인되지 않|나와 있지 않|(되어|돼) 있지 않)|(되어|돼|적혀|들어) 있지 않|(명시|규정|언급)하고 있지 않|(금지|제한)(하지|하고 있지|되지) 않"
 )
 
 _SYSTEM = f"""근로계약서에 서명하기 전인 사람의 질문에 쉬운 말로 답한다. {DOCUMENT_RULE}
@@ -261,6 +309,8 @@ def _collect_laws(
     left_out = tuple(title for law in always for title in LEAVE_OUT.get(law.title, ()))
     if not _INJURY.search(question):
         left_out += INJURY_LAWS
+    if not _AVERAGED_HOURS.search(question):
+        left_out += (AVERAGED_HOURS_LAW,)
     laws = [law for law in laws if not law.title.startswith(left_out)]
     must_tell = [law for law in always if law.min_employees > employees]
     if must_tell:
@@ -319,7 +369,7 @@ def _is_supported(
     text = sentence.text.strip()
     if not text or not sentence.refs or any(ref not in laws and ref not in lines for ref in sentence.refs):
         return False
-    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT, _RIGHT_FROM_POSTING)):
+    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT, _RIGHT_FROM_POSTING, _CONSENT_OVER_LIMIT)):
         return False
     cited = [laws[ref] for ref in sentence.refs if ref in laws]
     quoted = " ".join(lines[ref] for ref in sentence.refs if ref in lines)
@@ -342,6 +392,11 @@ def _is_supported(
     if any(right not in law_text and not (right == "청구" and in_time) for right in _RIGHT.findall(text)):
         return False
     if _ENTITLED.search(text) and not _GIVES_RIGHT.search(law_text):
+        return False
+    for titles, claim, condition in _NEEDS_CONDITION:
+        if any(law.title.startswith(titles) for law in cited) and claim.search(text) and not condition.search(text):
+            return False
+    if "불리" in question + text and any(law.title == f"{LABOR} 제94조제1항" for law in cited) and _OPINION_ONLY.search(text):
         return False
     # 법원에 청구해야 하는 일을 누구나 바로 받을 수 있는 것처럼 말하면 안 된다.
     if "청구" in text and "법원" in source and "법원" not in text:
@@ -408,6 +463,11 @@ def _name_lines(document: str, mark: str) -> dict[str, str]:
     return dict(zip(names, _split_lines(document)))
 
 
+def _show_law(law: Law) -> str:
+    care = READ_WITH_CARE.get(law.title)
+    return f"{law.name}\n{law.text}" + (f"\n(읽을 때 주의: {care})" if care else "")
+
+
 def _show(numbered: dict[str, str]) -> str:
     return "\n".join(f"[{number}] {text}" for number, text in numbered.items()) or "(없음)"
 
@@ -422,7 +482,7 @@ def _write_answer(
     skipped = {number: law for number, law in enumerate(others, len(laws) + 1)}
     user = "\n\n".join(
         [
-            f"이 회사에 적용되는 법령\n{_show({n: f'{law.name}\n{law.text}' for n, law in numbered.items()})}",
+            f"이 회사에 적용되는 법령\n{_show({n: _show_law(law) for n, law in numbered.items()})}",
             f"이 회사에는 적용되지 않는 법령\n{_show({n: f'{law.name}\n{law.text}' for n, law in skipped.items()})}",
             as_document("채용공고", hide_personal(mark_empty(_show(documents["posting"])))),
             as_document("근로계약서", hide_personal(mark_empty(_show(documents["contract"])))),
