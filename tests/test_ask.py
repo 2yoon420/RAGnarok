@@ -12,6 +12,7 @@ from rag.ask import NO_PENALTY, NO_VERDICT, SEE_MORE, SEE_PENALTY, SEE_SOURCES, 
 from rag.index import save_chunks
 from rag.llm import ModelConnectionError
 from rag.schema import SIZE_TO_EMPLOYEES
+from rag.scope import EQUALITY
 from tests.conftest import make_chunk
 
 POSTING = """달빛 빵집 채용
@@ -137,6 +138,29 @@ def test_확인하지_못한_문장은_보여_주지_않는다(model, text, refs
 def test_모델이_답을_찾지_못하면_근거가_없다고_한다():
     result = answer_question("내년 월급은 얼마나 오르나요?", POSTING, CONTRACT, "30명 이상")
     assert result == {"answer": None, "sources": [], "warning": None}
+
+
+def test_모델이_빈_답을_내면_한_번만_더_묻는다(model, monkeypatch):
+    def answer_second(*args, **kwargs):
+        model.sentences = [("연차는 15일이에요.", ["근로기준법 제60조제1항"])] if model.users else []
+        return model(*args, **kwargs)
+
+    monkeypatch.setattr(llm, "ask_json", answer_second)
+    result = answer_question("휴가는 며칠인가요?", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"] == "연차는 15일이에요." and titles(result) == ["근로기준법 제60조제1항"]
+    assert [ask.RETRY_EMPTY in user for user in model.users] == [False, True]
+
+
+def test_다시_물어도_비어_있으면_그만_묻는다(model):
+    model.not_applied = ["99"]  # 받지 않은 번호는 답으로 보지 않는다
+    assert answer_question("내년 월급은 얼마나 오르나요?", POSTING, CONTRACT, "30명 이상")["answer"] is None
+    assert len(model.users) == 2
+
+
+def test_적용되지_않는_조항을_고른_답은_빈_답으로_보지_않는다(model):
+    model.not_applied = ["채용절차법 제4조제3항"]
+    answer_question("광고한 조건을 바꿔도 되나요?", POSTING, CONTRACT, "5~29명")
+    assert len(model.users) == 1
 
 
 @pytest.mark.parametrize("size", SIZE_TO_EMPLOYEES)
@@ -321,6 +345,271 @@ def test_다친_이야기가_없으면_산재_보상_조항을_주지_않는다(
         assert [law.title for law in found] == expected, question
 
 
+@pytest.mark.parametrize(
+    ("question", "title", "text", "expected"),
+    [
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "소멸된 연차는 보상할 의무가 없어요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제60조제7항", "안 쓴 연차는 수당으로 지급되지 않아요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제60조제7항", "소멸된 연차의 보상은 원칙적으로 없어요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "회사가 서면으로 촉구했으면 보상할 의무가 없어요.", True),
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "회사가 정해진 절차를 모두 밟았으면 보상할 의무가 없어요.", True),
+        ("안 쓴 연차는요?", "근로기준법 제60조제7항", "회사의 귀책사유로 못 쓴 연차는 소멸되지 않아요.", True),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "노동조합이 있으면 동의를, 없으면 의견을 들어야 해요.", False),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "근로자 과반수의 의견을 들어야 해요.", False),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "불리하게 바꾸려면 근로자 전체의 동의를 받아야 해요.", False),
+        ("규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항", "불리하게 바꾸려면 근로자 과반수의 동의를 받아야 해요.", True),
+        ("규칙을 바꿀 때는요?", "근로기준법 제94조제1항", "근로자 과반수의 의견을 들어야 해요.", True),
+        ("경비원도 적용되나요?", "근로기준법 제63조", "경비원은 근로시간 규정이 적용돼요.", False),
+        ("경비원도 적용되나요?", "근로기준법 제63조", "경비원은 승인을 받은 경우에만 적용되지 않아요.", True),
+        ("관리자도 적용되나요?", "근로기준법 시행령 제34조", "관리자는 근로시간 규정이 적용되지 않아요.", False),
+        ("관리자도 적용되나요?", "근로기준법 시행령 제34조", "관리ㆍ감독 업무를 하면 적용되지 않아요.", True),
+        ("관리자도 적용되나요?", "근로기준법 제50조제3항", "관리자는 근로시간 규정이 적용돼요.", False),
+        ("관리자도 적용되나요?", "최저임금법 제3조제1항", "관리자는 근로시간 규정이 적용돼요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "법은 조치를 안 한 경우를 명시하고 있지 않아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "임금은 담보채권보다 먼저 받아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "임금은 담보채권보다 먼저 받지 않아요.", True),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "임금은 담보된 채권 외에는 세금보다도 먼저예요.", True),
+        ("회사가 망하면요?", "근로기준법 제38조제2항", "최종 3개월분 임금은 담보채권보다 먼저 받아요.", True),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "초과근로를 하려면 사용자의 동의를 받아야 해요.", False),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "1주에 12시간을 넘겨 일할 수 없어요.", False),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "초과근로가 12시간을 넘으려면 동의를 받아야 해요.", False),
+        ("더 일하면 수당이 있나요?", "기간제법 제6조제1항", "초과근로는 동의를 받아야 하고 1주 12시간까지예요.", True),
+        ("임신 중인데 밤에 일하래요", "근로기준법 제70조제2항", "본인이 청구하면 밤에 일할 수 있어요.", False),
+        ("임신 중인데 밤에 일하래요", "근로기준법 제70조제2항", "본인이 청구하고 장관의 인가를 받아야 밤에 일할 수 있어요.", True),
+        ("임산부 야근은요?", "근로기준법 제74조제5항", "임산부에게 시간외근로를 시키면 안 돼요.", False),
+        ("임신 중 야근은요?", "근로기준법 제74조제5항", "시간외근로를 시키면 안 돼요.", True),
+        ("임산부 야근은요?", "근로기준법 제74조제5항", "임신 중인 근로자에게 시간외근로를 시키면 안 돼요.", True),
+        ("월급이 밀렸어요", "근로기준법 제37조제1항", "지연이자는 14일이 지난 뒤부터 붙어요.", False),
+        ("월급이 밀렸어요", "근로기준법 제37조제1항", "퇴직했으면 지연이자는 14일이 지난 뒤부터 붙어요.", True),
+        ("월급이 밀렸어요", "근로기준법 제43조의8제1항", "월급이 밀리면 법원에 손해배상을 청구할 수 있어요.", False),
+        ("월급이 밀렸어요", "근로기준법 제43조의8제1항", "회사가 고의로 안 줬으면 법원에 손해배상을 청구할 수 있어요.", True),
+        ("육아휴직은요?", "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 제19조의4제1항", "3회로 나누어 쓰고 각각은 1주 또는 2주 단위로 써요.", False),
+        ("육아휴직은요?", "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 제19조의4제1항", "3회로 나누어 쓰고, 1주나 2주만 쓰는 짧은 육아휴직은 따로 있어요.", True),
+        ("육아휴직은요?", "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 제19조의4제1항", "1년에 최대 3회까지 나누어 쓸 수 있어요.", False),
+        ("육아휴직은요?", "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 제19조의4제1항", "각 회차의 기간은 자유롭게 정할 수 있어요.", False),
+        ("육아휴직은요?", "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 제19조제6항", "방학 같은 사유가 있으면 육아휴직을 쓸 수 있어요.", False),
+        ("임산부에게 밤에 일을 시켜요", "근로기준법 제70조제2항", "임산부의 청구와 장관의 인가가 있어야 해요.", False),
+        ("임산부에게 밤에 일을 시켜요", "근로기준법 제70조제2항", "임신 중이면 본인의 청구와 장관의 인가가 있어야 해요.", True),
+        ("출산한 지 6개월이에요", "근로기준법 제70조제2항", "사용자의 동의와 장관의 인가가 있어야 해요.", False),
+        ("출산한 지 6개월이에요", "근로기준법 제70조제2항", "本人의 동의와 장관의 인가가 있어야 해요.", False),
+        ("임신했어요", "근로기준법 제74조제5항", "시간외근로를 시키려면 쉬운 근로로 전환해야 해요.", False),
+        ("노동절에 쉬나요?", "관공서의 공휴일에 관한 규정 제2조", "노동절은 공휴일에 해당해요.", True),
+        ("노동절에 쉬나요?", "근로기준법 제55조제2항", "출근은 법 위반에 해당해요.", False),
+        ("계약이 끝났어요", "기간제법 제4조제1항", "2년을 초과하지 않았으면 재계약을 할 의무는 없어요.", False),
+        ("계약이 끝났어요", "기간제법 제4조제1항", "재계약 여부는 사업주의 재량이에요.", False),
+        ("계약이 끝났어요", "기간제법 제4조제1항", "갱신을 반복했으면 총 기간이 2년을 초과할 수 없어요.", True),
+        ("연차를 못 쓰게 해요", "근로기준법 제60조제5항", "막대한 지장이 없는 경우에만 시기를 변경할 수 있어요.", False),
+        ("연차를 못 쓰게 해요", "근로기준법 제60조제5항", "막대한 지장이 있으면 시기를 변경할 수 있어요.", True),
+        ("몇 시간 일하나요?", "근로기준법 제53조제1항", "사용자의 동의가 있으면 1주 12시간까지 연장할 수 있어요.", False),
+        ("지각했다고 깎아요", "최저임금법 제6조제2항", "지각을 이유로 월급을 깎을 수 없어요.", False),
+        ("몇 살부터 일하나요?", "근로기준법 시행령 제35조제1항", "13세부터 일할 수 있어요.", False),
+        ("연차를 못 쓰게 해요", "근로기준법 제60조제5항", "막대한 지장이 없으면 시기를 변경할 수 없어요.", True),
+        ("몇 시간 일하나요?", "근로기준법 제51조제1항", "일주일에 최대 48시간까지 일할 수 있어요.", False),
+        ("안 쓴 연차는요?", "근로기준법 제61조제1항", "귀책사유가 없을 경우 보상 의무가 없고, 조치를 하면 보상하지 않아요.", False),
+        ("월급을 미리 받나요?", "근로기준법 제45조", "비상(非常)한 경우에는 청구하면 미리 받아요.", True),
+        ("고등학생도 밤에 일하나요?", "근로기준법 제70조제2항", "본인의 동의와 장관의 인가가 있어야 해요.", True),
+        ("계약이 끝났어요", "기간제법 제4조제2항", "2년 이상 일하면 기간의 정함이 없는 계약으로 봐요.", False),
+        ("계약이 끝났어요", "기간제법 제4조제2항", "2년을 초과해 일하면 기간의 정함이 없는 계약으로 봐요.", True),
+        ("계약이 끝났어요", "기간제법 제4조제2항", "예외 사유가 없으면 2년을 초과했을 때 기간의 정함이 없는 계약으로 봐요.", True),
+        ("계약이 끝났어요", "기간제법 제4조제2항", "이 조문에는 갱신에 관한 내용이 없어요.", False),
+        ("계약이 끝났어요", "기간제법 제4조제1항", "2년을 초과하지 않았으면 갱신하지 않을 수 있어요.", False),
+        ("노동절에 쉬나요?", "근로기준법 제55조제2항", "합의하면 다른 근로일로 대체할 수 있어요.", False),
+        ("추석에 쉬나요?", "근로기준법 제55조제2항", "합의하면 다른 근로일로 대체할 수 있어요.", True),
+        ("월급을 부모님께 드린대요", "근로기준법 제43조제1항", "월급을 직접 받으신 뒤에 부모님께 드릴 수 있어요.", False),
+        ("월급을 부모님께 드린대요", "근로기준법 제43조제1항", "월급은 근로자에게 직접 지급해야 해요.", True),
+        ("명절 상여금은요?", "기간제법 제8조제1항", "계약직도 정규직과 동일하게 받아야 해요.", False),
+        ("명절 상여금은요?", "기간제법 제8조제1항", "계약직이라는 이유로 차별하면 안 돼요.", True),
+        ("시급이 낮아요", "최저임금법 제6조제3항", "최저임금액을 지급한 것으로 봐요.", False),
+        ("시급이 낮아요", "최저임금법 제6조제3항", "최저임금액을 지급하기로 한 것으로 봐요.", True),
+        ("회사가 처벌받나요?", "근로기준법 제115조", "회사에도 양벌규정이 있어요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제1항", "출산전후휴가는 90일이고 유급이에요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제1항", "출산전후휴가는 90일이에요.", True),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "이 중 최초 60일은 유급이에요.", True),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "나머지 기간은 유급이 아니에요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "최초 60일은 유급이고 나머지는 무급이에요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "최초 60일은 유급이고 나머지는 유급이 아니에요.", False),
+        ("아내가 출산해요", f"{EQUALITY} 제18조의4제3항", "배우자 출산전후휴가는 출산일부터 20일 이내에 청구해야 해요.", False),
+        ("아내가 유산했어요", f"{EQUALITY} 제18조의4제3항", "유산한 날부터 20일 이내에 청구해야 해요.", True),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "근로자가 요청하면 휴게시간을 주지 않아도 돼요.", False),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "24시간 일해도 요청하면 휴게시간을 주지 않아도 돼요.", False),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "4시간 일할 때 근로자가 요청하면 휴게시간을 주지 않아도 돼요.", True),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "4시간이면 휴게시간을 주어야 해요.", True),
+    ],
+)
+def test_조건을_빠뜨리거나_섞은_문장은_보여_주지_않는다(question, title, text, expected):
+    original = "서면으로 촉구, 의견, 동의, 승인, 12시간, 최종 3개월분, 보상할 의무가 없다, 인가, 14일, 3회, 1주, 2주, 2년, 13세, 48시간, 비상(非常), 청구, 유급, 90일, 60일, 20일, 4시간, 24시간"
+    if "제43조의8" in title:
+        original += "법원에 청구할 수 있다"
+    law = ask.Law(title, None, original, 1, "law", None, None)
+    assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), question, {"1": law}, {}, False) is expected
+
+
+def test_읽을_때_주의할_점은_모델에만_준다(model, monkeypatch):
+    title, care = "근로기준법 제60조제1항", "시험용 주의"
+    monkeypatch.setitem(ask.READ_WITH_CARE, title, care)
+    model.sentences = [("연차는 15일이에요.", [title])]
+    result = answer_question("연차는 며칠인가요?", POSTING, CONTRACT, "30명 이상")
+    assert care in model.users[0]
+    assert titles(result) == [title] and care not in str(result)
+
+
+def test_주의할_점을_적은_조항은_늘_함께_본다():
+    always = {title for _, names in ask.ALWAYS_READ for title in names}
+    assert set(ask.READ_WITH_CARE) <= always
+
+
+def test_탄력근무_이야기가_없으면_그_정산_조항을_주지_않는다(monkeypatch):
+    laws = [ask.Law(ask.AVERAGED_HOURS_LAW, None, "원문", 1, "law", None, None)]
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law for law in laws if law.title in titles])
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=laws, warning=None))
+    assert ask._collect_laws("알바가 더 일하면 수당이 붙나요?", "30명 이상", [])[0] == []
+    assert ask._collect_laws("탄력근무 중에 퇴사하면 수당은요?", "30명 이상", [])[0] == laws
+
+
+@pytest.mark.parametrize(
+    ("question", "title"),
+    [
+        ("안 쓴 연차는 없어지나요?", "근로기준법 제61조제1항"),
+        ("못 쓴 연차는 돈으로 받나요?", "근로기준법 제61조제1항"),
+        ("취업규칙이 불리하게 바뀌었어요", "근로기준법 제94조제1항"),
+        ("알바인데 더 일하면 수당이 있나요?", "기간제법 제6조제3항"),
+        ("경비원도 근로시간이 정해져 있나요?", "근로기준법 제63조"),
+        ("회사가 파산하면 월급은요?", "근로기준법 제38조제2항"),
+        ("월급이 밀렸는데 회사가 망했어요", "근로기준법 제38조제2항"),
+        ("다니는 중인데 월급이 밀렸어요", "근로기준법 제43조제2항"),
+        ("다니는 중인데 월급이 밀렸어요", "근로기준법 제37조제1항"),
+        ("임산부에게 휴일근무를 시켜요", "근로기준법 제70조제2항"),
+        ("육아휴직은 얼마나 쓰나요?", "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 제19조의4제1항"),
+        ("계약직이라 명절 상여금을 안 줘요", "기간제법 제8조제1항"),
+        ("계약서와 실제 근무 조건이 달라요", "근로기준법 제19조제1항"),
+        ("법 기준보다 나쁜 조건에 서명했어요", "근로기준법 제15조제2항"),
+        ("갑자기 다른 부서나 지역으로 보내요", "근로기준법 제23조제1항"),
+        ("월급을 부모님께 드린대요", "근로기준법 제68조"),
+        ("회사가 처벌받나요?", "근로기준법 제107조제1항"),
+        ("임신하면 그만둬야 한대요", "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 제11조제2항"),
+        ("일주일에 최대 몇 시간 일하나요?", "근로기준법 제53조제1항"),
+        ("근로자의 날에 쉬나요?", "노동절 제정에 관한 법률"),
+        ("노동절에 쉬나요?", "근로기준법 시행령 제30조제2항"),
+        ("계약이 끝났는데 갱신을 안 해 줘요", "기간제법 제4조제2항"),
+        ("출산휴가는 며칠이고 유급인가요?", "근로기준법 제74조제4항"),
+        ("아내가 출산하면 남편도 휴가가 있나요?", f"{EQUALITY} 제18조의2제3항"),
+        ("쉬는 시간은 얼마나 되나요?", "근로기준법 제54조제1항"),
+        ("짧게 일하는데 고용보험에 드나요?", "고용보험법 시행령 제3조제2항"),
+    ],
+)
+def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title):
+    assert title in [name for words, names in ask.ALWAYS_READ if ask.re.search(words, question) for name in names]
+
+
+@pytest.mark.parametrize(
+    ("question", "title"),
+    [
+        ("계약직이라 명절 상여금을 안 줘요", "근로기준법 제55조제2항"),
+        ("고등학생은 하루 몇 시간 일하나요?", "근로기준법 제53조제1항"),
+        ("월급이 전보다 줄었어요", "근로기준법 제23조제1항"),
+        ("전직장에서 경력증명서를 안 줘요", "근로기준법 제23조제1항"),
+        ("출산휴가에 주말도 들어가나요?", "근로기준법 제70조제2항"),
+        ("계약직인데 실제로 몇 년까지 일하나요?", "근로기준법 제19조제1항"),
+        ("공고와 실제 계약이 달라요", "근로기준법 제19조제1항"),
+        ("월급을 안 주면 처벌받나요?", "근로기준법 제114조"),
+        ("출산휴가 중에 해고할 수 있나요?", "근로기준법 제74조제4항"),
+        ("아내가 출산하면 남편도 휴가가 있나요?", "근로기준법 제74조제1항"),
+        ("아내가 유산했는데 휴가가 있나요?", f"{EQUALITY} 제18조의2제1항"),
+        ("고용보험에 꼭 들어야 하나요?", "고용보험법 시행령 제3조제1항"),
+        ("전세 계약을 갱신해 달라고 할 수 있나요?", "기간제법 제4조제1항"),
+    ],
+)
+def test_다른_주제의_질문에는_조항을_붙이지_않는다(question, title):
+    assert title not in [name for words, names in ask.ALWAYS_READ if ask.re.search(words, question) for name in names]
+
+
+@pytest.mark.parametrize("reason", ["위반을 이유로", "위반으로"])
+def test_근로조건이_다르다는_말에서_위반이라는_말만_뺀다(model, monkeypatch, reason):
+    title = "근로기준법 제19조제1항"
+    law = ask.Law(title, None, "근로조건 위반을 이유로 손해의 배상을 청구할 수 있다", 1, "law", None, None)
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law] if title in titles else [])
+    model.sentences = [(f"조건이 다르면 근로조건 {reason} 손해배상을 청구할 수 있어요.", [title])]
+    result = answer_question("계약서와 실제 근무 조건이 달라요", "", "", "5~29명")
+    assert result["answer"].startswith("조건이 다르면 손해배상을 청구할 수 있어요.")
+
+
+def test_차별_금지가_적용되지_않으면_차별의_뜻도_주지_않는다(monkeypatch):
+    always = [
+        ask.Law("기간제법 제2조", None, "명절상여금", 1, "law", None, None),
+        ask.Law("기간제법 제8조제1항", None, "차별적 처우", 5, "law", None, None),
+    ]
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [])
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=[], warning=None))
+    laws, must_tell, *_ = ask._collect_laws("계약직이라 상여금을 안 줘요", "4명 이하", always)
+    assert laws == [] and must_tell == always[1:]
+    assert ask._collect_laws("계약직이라 상여금을 안 줘요", "30명 이상", always)[0] == always
+
+
+def test_작은_회사에_노동절이_적용되지_않는다고_말하지_않는다(monkeypatch):
+    names = {ask.LABOR_DAY_LAW: 1, "근로기준법 제55조제2항": 5, "근로기준법 시행령 제30조제2항": 5}
+    always = [ask.Law(name, None, "유급휴일", size, "law", None, None) for name, size in names.items()]
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [])
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=[], warning=None))
+    laws, must_tell, *_ = ask._collect_laws("노동절에 쉬나요?", "4명 이하", always)
+    assert laws == always[:1] and must_tell == []
+    assert ask._collect_laws("추석에 쉬나요?", "4명 이하", always)[1] == always[1:]
+
+
+def test_계약_만료_질문에는_해고_구제_조항을_주지_않는다(monkeypatch):
+    laws = [ask.Law(name, None, "원문", 1, "law", None, None) for name in ("근로기준법 제25조제1항", "근로기준법 제30조제4항")]
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law for law in laws if law.title in titles])
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=laws, warning=None))
+    assert ask._collect_laws("계약이 끝났는데 갱신을 안 해 줘요", "30명 이상", [])[0] == []
+    assert ask._collect_laws("계약 만료 전에 해고됐어요", "30명 이상", [])[0] == laws
+
+
+@pytest.mark.parametrize("ending", ["본다어요.", "본다요", "본다해요", "본다."])
+def test_원문의_말끝을_다듬는다(model, ending):
+    title = "근로기준법 제60조제1항"
+    model.sentences = [(f"연차는 15일로 {ending}", [title])]
+    assert answer_question("연차는 며칠인가요?", "", "", "30명 이상")["answer"].startswith("연차는 15일로 봐요")
+
+
+def test_고용보험에서_빠진다고만_하고_예외를_빼면_보여_주지_않는다():
+    laws = {
+        "1": ask.Law("고용보험법 시행령 제3조제1항", None, "1개월 60시간 미만, 1주 15시간 미만", 1, "law", None, None),
+        "2": ask.Law("고용보험법 시행령 제3조제2항", None, "3개월 이상 계속하여 근로를 제공하는 근로자", 1, "law", None, None),
+    }
+
+    def keep(*sentences):
+        given = [ask._Sentence(text=text, refs=[ref]) for text, ref in sentences]
+        return [s.text for s in ask._keep_supported(given, "짧게 일하는데 고용보험에 드나요?", laws, {}, False)]
+
+    left_out = ("1주 15시간 미만으로 일하면 적용 대상에서 제외돼요.", "1")
+    exception = ("다만, 3개월 이상 계속 일하면 적용돼요.", "2")
+    assert keep(left_out) == []
+    assert keep(left_out, exception) == [left_out[0], exception[0]]
+    # 예외 문장도 확인을 통과하지 못하면 없는 것과 같다.
+    assert keep(left_out, (exception[0], "9")) == []
+    assert keep(exception) == ["3개월 이상 계속 일하면 적용돼요."]
+
+
+def test_아내의_출산을_물으면_유산_휴가_조항을_주지_않는다(monkeypatch):
+    first, other = (ask.Law(f"{EQUALITY} {n}", None, "원문", 1, "law", None, None) for n in ("제18조의2제1항", "제18조의4제3항"))
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=[other], warning=None))
+    monkeypatch.setattr(ask, "get_laws", lambda _: [other])
+    question = "아내가 출산하면 남편도 휴가가 있나요?"
+    assert ask._collect_laws(question, "30명 이상", [first])[0] == [first]
+    assert ask._collect_laws(question, "30명 이상", [])[0] == [other]
+
+
+def test_임산부를_물으면_두_경우로_나누라고_모델에_알린다(model):
+    answer_question("임산부에게 밤에 일을 시켜요", "", "", "30명 이상")
+    assert ask.SPLIT_EXPECTING in model.users[-1]
+    answer_question("임신 중인데 밤에 일하래요", "", "", "30명 이상")
+    assert ask.SPLIT_EXPECTING not in model.users[-1]
+
+
+def test_연차를_못_쓰게_한다는_질문에는_소멸과_보상_조항을_붙이지_않는다():
+    names = [name for words, names in ask.ALWAYS_READ if ask.re.search(words, "연차를 못 쓰게 해요") for name in names]
+    assert "근로기준법 제60조제1항" in names and "근로기준법 제61조제1항" not in names
+
+
 def test_앞_문장을_빼면_이음말을_다듬는다(model):
     model.sentences = [
         ("이 계약서는 위법이에요.", ["계b"]),
@@ -456,6 +745,8 @@ def test_없는_규모는_오류이고_받은_값을_보여_주지_않는다():
 def test_늘_함께_보는_조항은_적용_규모를_알고_있다():
     for _, names in ask.ALWAYS_READ:
         for name in names:
+            if name == ask.LABOR_DAY_LAW:  # 조 번호가 없는 한 문장의 법
+                continue
             law_name, article, paragraph = ask.re.fullmatch(
                 r"(.+) (제\d+조(?:의\d+)?)(?:제(\d+)항)?", name
             ).groups()
