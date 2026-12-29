@@ -57,7 +57,7 @@ async def compare(req: CompareRequest) -> CompareResponse:
 
 @app.post("/api/ask")
 async def ask(req: AskRequest) -> AskResponse:
-    """비교한 공고와 계약서에 대한 질문에 답한다. 앞에서 한 질문은 기억하지 않는다."""
+    """비교한 공고와 계약서에 대한 질문에 답한다. 앞 대화는 저장하지 않고 요청에 담긴 것만 본다."""
     return await service.ask(req)
 
 

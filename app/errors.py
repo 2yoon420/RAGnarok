@@ -20,6 +20,7 @@ FIELD_ERRORS = {
     "contract": ("invalid_contract", "근로계약서 내용을 넣어 주세요."),
     "resume": ("invalid_resume", "자기소개서 내용을 넣어 주세요."),
     "company_size": ("invalid_company_size", "회사 규모를 다시 골라 주세요."),
+    "history": ("invalid_history", "앞 대화를 읽지 못했어요. 새로 비교한 뒤 다시 물어봐 주세요."),
     "question": ("invalid_question", "질문을 적어 주세요."),
 }
 INVALID_REQUEST = ("invalid_request", "보낸 내용의 형식이 맞지 않아요.")

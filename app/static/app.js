@@ -36,7 +36,8 @@ const look = (status) => STATUS[status] || { label: status, tone: "plain", check
 function show(view, push = true) {
   for (const v of ["input", "loading", "fail", "result"]) $(`view-${v}`).hidden = v !== view;
   document.body.classList.toggle("on-narrow", view === "input" || view === "fail");
-  $("tagline").hidden = $("modes").hidden = view !== "result";
+  document.body.classList.toggle("on-start", view === "input"); // 시작 화면만 머리말이 높다
+  $("now").hidden = view !== "result";
   document.body.classList.toggle("has-chat", canAsk());
   toggleChat(false);
   if (push) history.pushState({ view, mode }, "");
@@ -47,10 +48,9 @@ function setMode(next) {
   mode = next;
   const t = TEXT[mode];
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
-  document.querySelectorAll(".modes button").forEach((b) => (b.dataset.mode === mode ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   $("intro-title").textContent = t.title;
   $("intro-text").textContent = t.intro;
-  $("tagline").textContent = t.tagline;
+  $("now").textContent = t.now;
   $("mine-label").textContent = t.doc;
   $("mine").placeholder = `${t.doc} 내용을 붙여넣어 주세요`;
   $("mine").value = typed[mode];
@@ -81,11 +81,6 @@ $("restart").addEventListener("click", () => {
   goInput();
 });
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
-document.querySelectorAll(".modes button").forEach((b) => b.addEventListener("click", () => {
-  if (b.dataset.mode === mode) return;
-  setMode(b.dataset.mode);
-  if (sessions[mode]) { drawResult(); show("result"); } else show("input"); // 아직 비교하지 않은 종류면 시작 화면
-}));
 
 // ---------- 시작 화면 ----------
 function fieldError(name, message) {
@@ -311,9 +306,10 @@ function drawThread() {
 }
 function answer(t) {
   if (t.pending) return el("div", "a", el("p", "", "문서에서 답을 찾고 있어요", el("span", "dots", el("i"), el("i"), el("i"))));
-  if (t.failed) return el("div", "a quiet", el("p", "", "지금은 답할 수 없어요. 잠시 뒤 다시 물어봐 주세요."), button("text-btn", () => ask(t.question, t), "다시 물어보기"));
+  if (t.failed) return el("div", "a quiet", el("p", "", t.failed), button("text-btn", () => ask(t.question, t), "다시 물어보기"));
   if (t.notice) return el("div", "a quiet", el("p", "", t.notice));
-  if (!t.found) return el("div", "a quiet", el("p", "", "제공된 문서에서 근거를 찾지 못했습니다"), el("span", "note", `공고나 ${TEXT[mode].doc}에 적힌 낱말을 넣어 물어보면 찾기 쉬워요.`));
+  const understood = t.understood ? el("span", "note", `이렇게 이해했어요: ${t.understood}`) : null;
+  if (!t.found) return el("div", "a quiet", understood, el("p", "", "제공된 문서에서 근거를 찾지 못했습니다"), el("span", "note", `공고나 ${TEXT[mode].doc}에 적힌 낱말을 넣어 물어보면 찾기 쉬워요.`));
   const text = el("div", "source");
   text.hidden = true;
   const chips = (t.sources || []).map((src) => {
@@ -327,19 +323,21 @@ function answer(t) {
     chip.setAttribute("aria-expanded", "false");
     return chip;
   });
-  return el("div", "a", t.warning ? el("span", "note", t.warning) : null, el("p", "", t.answer), el("div", "chips", ...chips), text);
+  return el("div", "a", understood, t.warning ? el("span", "note", t.warning) : null, el("p", "", t.answer), el("div", "chips", ...chips), text);
 }
 async function ask(question, again) {
   const kind = mode, s = sessions[kind];
   if (s.thread.some((t) => t.pending)) return;
   if (again) s.thread.splice(s.thread.indexOf(again), 1);
+  // 서버는 대화를 저장하지 않으므로 최근 대화를 함께 보낸다. 실패했거나 안내만 나온 질문은 뺀다
+  const history = s.thread.filter((t) => "found" in t && !t.notice).slice(-5).map((t) => ({ question: t.understood || t.question, answer: t.answer ?? null }));
   const turn = { question, pending: true };
   s.thread.push(turn);
   s.used.push(question);
   drawThread();
   try {
-    Object.assign(turn, await api.ask(kind, { question, posting: s.docs.posting, contract: s.docs.mine, company_size: s.body.company_size }, { local: !!s.result.documents, example: !!s.result.example }));
-  } catch { turn.failed = true; }
+    Object.assign(turn, await api.ask(kind, { question, posting: s.docs.posting, contract: s.docs.mine, company_size: s.body.company_size, history }, { local: !!s.result.documents, example: !!s.result.example }));
+  } catch (e) { turn.failed = (e instanceof ApiError && e.message) || "지금은 답할 수 없어요. 잠시 뒤 다시 물어봐 주세요."; }
   turn.pending = false;
   if (sessions[mode] === s) drawThread();
 }

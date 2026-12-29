@@ -24,8 +24,16 @@ class CompareRequest(_Base):
     company_size: CompanySize
 
 
+class Turn(_Base):
+    """앞에서 주고받은 질문과 답. 근거를 찾지 못했으면 answer가 null이다."""
+
+    question: str
+    answer: str | None
+
+
 class AskRequest(CompareRequest):
     question: str
+    history: list[Turn] = []  # 오래된 것부터. 서버는 저장하지 않으므로 화면이 매번 보낸다
 
 
 class ResumeRequest(_Base):
@@ -61,6 +69,8 @@ class Answer(_Base):
     sources: list[AskSource]
     warning: str | None = None
     example: bool = False
+    understood: str | None = None  # 앞 대화를 보고 고쳐서 이해한 질문. 고치지 않았으면 null
+    notice: str | None = None  # 인사처럼 질문이 아닐 때 답 대신 보여 줄 안내
 
 
 class AskResponse(Answer):

@@ -57,7 +57,7 @@
 ### 질문창 (팀 확인 전 **[팀 미정]**)
 
 15. 결과 화면 오른쪽 아래에 '궁금한 점이 있으신가요?' 말풍선 버튼을 두고, 누르면 질문창이 열려야 한다. 계약서와 자소서 결과에 모두 둔다. (2026-12-29 송중현)
-16. 질문은 500자까지 받고, 답과 출처를 함께 보여 줘야 한다. 근거 없음과 답변 실패를 구분한다.
+16. 질문은 500자까지 받고, 답과 출처를 함께 보여 줘야 한다. 근거 없음과 답변 실패를 구분한다. 계약서 질문은 최근 대화 5개를 함께 보내고, 서버가 앞 대화를 보고 고쳐서 이해한 질문을 답 위에 보여 준다. (2026-12-29 송중현)
 
 ### 안전
 
@@ -75,7 +75,7 @@
 | 상대 | API | 보내는 것 | 받는 것 | 실패하면 | 합의 |
 |---|---|---|---|---|---|
 | 서버 API (송중현) | `POST /api/compare` | `posting`, `contract`, `company_size` | `rag/schema.py`의 `CompareResult` | 요구사항 7의 화면 | 서버와 맞춤 |
-| 서버 API (송중현) | `POST /api/ask` | `question`, `posting`, `contract`, `company_size` | `found`, `answer`, `sources`, `warning`(있을 때) | 다시 물어보기 버튼 | 팀 확인 전 |
+| 서버 API (송중현) | `POST /api/ask` | `question`, `posting`, `contract`, `company_size`, `history` | `found`, `answer`, `sources`, `warning`(있을 때), `understood`, `notice` | 다시 물어보기 버튼 | 팀 확인 전 |
 | 서버 API (송중현) | `POST /api/compare-resume` | `posting`, `resume` | `items`, `suggestions`, `warning`, `example` | 요구사항 7의 화면 | 팀 확인 전 |
 | 이후윤 | `rag/schema.py` | 없음 | 상태 이름, 회사 규모 이름 | 없음 | '형식과 모름'에 송중현의 답 필요 |
 
@@ -85,7 +85,7 @@
 
 - 실제 회사의 공고를 가져오는 기능. 목록에는 `sample.js`의 가상 회사만 있다. 실제 공고를 보여 주려면 공고 목록 API가 필요하다.
 - 로그인, 비교 기록 저장, 사진이나 파일 올리기, 사업자 정보 대조
-- 앞의 질문을 기억하는 대화
+- 대화 기록 저장. 새로고침하면 대화가 사라진다.
 - 위법이나 사기 판정, 법률 자문, 합격 예측
 
 ## 7. 디자인 고려 사항

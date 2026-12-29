@@ -15,6 +15,9 @@ log = logging.getLogger("app")
 
 MAX_DOCUMENT = 20_000
 MAX_QUESTION = 500
+# 이어지는 질문을 알아듣는 데 쓸 만큼만 넘긴다. 넘치는 앞 대화는 오류를 내지 않고 뺀다
+MAX_TURNS = 5
+MAX_TURN_TEXT = 1_000
 TIMEOUT_SECONDS = 60
 
 NAMES = {"posting": "채용공고", "contract": "근로계약서", "resume": "자기소개서"}
@@ -22,6 +25,7 @@ COMPARE_FAILED = ("compare_failed", "지금은 비교할 수 없어요. 잠시 �
 COMPARE_TIMEOUT = ("timeout", "비교가 너무 오래 걸려요. 잠시 뒤 다시 시도해 주세요.")
 ASK_FAILED = ("ask_failed", "지금은 답할 수 없어요. 잠시 뒤 다시 시도해 주세요.")
 ASK_TIMEOUT = ("timeout", ASK_FAILED[1])
+LAWS_MISSING = ("laws_missing", "법령 자료가 아직 준비되지 않아 답할 수 없어요.")
 
 # AI가 단정하는 말을 썼을 때 대신 보여 줄 문장
 SAFE_EXPLANATION = "공고와 계약서의 내용을 원문에서 직접 확인해 주세요."
@@ -39,7 +43,7 @@ def _check_documents(**documents: str) -> None:
             raise ApiError(400, f"{name}_too_long", f"{NAMES[name]} 내용이 너무 길어요. 2만 자 안으로 줄여 주세요.")
 
 
-async def _call(function: Callable, *args: str, model: type, failed: tuple, timeout: tuple):
+async def _call(function: Callable, *args, model: type, failed: tuple, timeout: tuple):
     """AI 함수를 부르고 형식을 확인한다. 실패하면 로그에 오류의 종류만 남긴다.
 
     설정 오류는 고칠 수 있게 내용도 남긴다. rag/llm.py가 변수 이름만 적고 값은 넣지 않는다.
@@ -53,6 +57,9 @@ async def _call(function: Callable, *args: str, model: type, failed: tuple, time
     except ai.ModelConfigError as exc:
         log.warning("AI 설정 오류: %s, %s", failed[0], exc)
         raise ApiError(503, *failed) from None
+    except ai.IndexProblem:
+        log.warning("벡터 DB가 없습니다: chroma_db/laws 폴더나 .env의 CHROMA_DIR을 확인하세요")
+        raise ApiError(503, *LAWS_MISSING) from None
     except Exception as exc:
         log.warning("AI 호출 실패: %s, %s", failed[0], type(exc).__name__)
         raise ApiError(503, *failed) from None
@@ -97,15 +104,19 @@ async def ask(req: AskRequest) -> AskResponse:
     if len(req.question) > MAX_QUESTION:
         raise ApiError(400, "question_too_long", "질문이 너무 길어요. 500자 안으로 줄여 주세요.")
     _check_documents(posting=req.posting, contract=req.contract)
+    history = [{"question": turn.question[:MAX_QUESTION], "answer": turn.answer and turn.answer[:MAX_TURN_TEXT]}
+               for turn in req.history[-MAX_TURNS:]]
     result: Answer = await _call(ai.answer_question, req.question.strip(), req.posting, req.contract, req.company_size,
-                                 model=Answer, failed=ASK_FAILED, timeout=ASK_TIMEOUT)
+                                 history, model=Answer, failed=ASK_FAILED, timeout=ASK_TIMEOUT)
     documents = {"posting": req.posting, "contract": req.contract}
     sources = [s for s in result.sources if s.kind not in documents or has_quote(documents[s.kind], s.text)]
     found = bool(sources and result.answer and result.answer.strip())
     if not found:  # 출처가 없는 답은 보여 주지 않는다
-        return AskResponse(found=False, answer=None, sources=[], warning=result.warning, example=result.example)
-    answer = SAFE_ANSWER if has_banned_word(result.answer) else result.answer
-    return AskResponse(found=True, answer=answer, sources=sources, warning=result.warning, example=result.example)
+        answer, sources = None, []
+    else:
+        answer = SAFE_ANSWER if has_banned_word(result.answer) else result.answer
+    return AskResponse(found=found, answer=answer, sources=sources, warning=result.warning, example=result.example,
+                       understood=result.understood, notice=result.notice)
 
 
 async def compare_resume(req: ResumeRequest) -> ResumeResponse:
