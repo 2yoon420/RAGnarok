@@ -63,6 +63,21 @@ def test_임베딩에_실패하면_폴더가_남지_않는다(fake_embeddings, c
     assert not (tmp_path / "db").exists()
 
 
+def test_제목은_임베딩에만_붙이고_저장하는_원문에는_붙이지_않는다(chunks, tmp_path, monkeypatch):
+    sent = []
+
+    class Recorder:
+        def embed_documents(self, texts):
+            sent.extend(texts)
+            return [[1.0, 0.5]] * len(texts)
+
+    monkeypatch.setattr(index, "make_embeddings", Recorder)
+    chunks[0]["heading"] = "휴일"
+    store = save_chunks(chunks, tmp_path / "db")
+    assert sent[0] == f"쉬는 날 1항(휴일)\n{chunks[0]['text']}"
+    assert store.get(ids=["쉬는 날 1항"])["documents"] == [chunks[0]["text"]]
+
+
 def test_없는_벡터_DB를_열면_새로_만들지_않고_오류를_낸다(fake_embeddings, tmp_path):
     with pytest.raises(IndexProblem, match="벡터 DB가 없습니다"):
         open_store(tmp_path / "없음")

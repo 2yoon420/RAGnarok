@@ -14,6 +14,13 @@ RETIREMENT = "근로자퇴직급여 보장법"
 EQUALITY = "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률"
 MINIMUM_WAGE = "최저임금법"
 HIRING = "채용절차법"
+LABOR_DECREE = "근로기준법 시행령"
+MINIMUM_WAGE_DECREE = "최저임금법 시행령"
+EQUALITY_DECREE = "남녀고용평등과 일ㆍ가정 양립 지원에 관한 법률 시행령"
+HIRING_DECREE = "채용절차의 공정화에 관한 법률 시행령"
+FIXED_TERM_DECREE = "기간제 및 단시간근로자 보호 등에 관한 법률 시행령"
+HOLIDAY_LAW = "공휴일에 관한 법률"
+HOLIDAY_RULE = "관공서의 공휴일에 관한 규정"
 
 # 시행령 별표 1의 "적용 법규정"을 글자 그대로 옮긴 것
 ANNEXES = {
@@ -47,7 +54,23 @@ ANNEXES = {
 }
 
 # 법의 적용 범위 조항(제3조)이 정한 규모
-WHOLE_LAW = {RETIREMENT: 1, EQUALITY: 1, MINIMUM_WAGE: 1, HIRING: 30}
+WHOLE_LAW = {
+    RETIREMENT: 1,
+    EQUALITY: 1,
+    MINIMUM_WAGE: 1,
+    MINIMUM_WAGE_DECREE: 1,
+    HIRING: 30,
+    HIRING_DECREE: 30,
+    # 4대보험은 근로자가 1명이라도 있으면 적용된다. 업종에 따른 예외는 조문 안에 적혀 있다.
+    "고용보험법": 1,
+    "고용보험법 시행령": 1,
+    "산업재해보상보험법": 1,
+    "산업재해보상보험법 시행령": 1,
+    "국민연금법": 1,
+    "국민연금법 시행령": 1,
+    "국민건강보험법": 1,
+    "국민건강보험법 시행령": 1,
+}
 
 
 @dataclass(frozen=True)
@@ -68,6 +91,17 @@ _EXCEPTIONS: dict[tuple[str, str, int | None], Scope] = {
     (FIXED_TERM, "제16조", None): Scope(5, f"{_PARTLY}(제4호)"),
     (FIXED_TERM, "제17조", None): Scope(5, f"{_PARTLY}(제1호~제5호, 제2호는 휴게, 제4호는 휴일만)"),
     (FIXED_TERM, "제24조", 2): Scope(5, f"{_PARTLY}(제2호)"),
+    # 시행령은 근거가 되는 법 조항의 규모를 따른다. 근거를 확인하지 못한 조항은 비워 둔다.
+    (LABOR_DECREE, "제8조", None): Scope(1, "법 제17조제1항"),
+    (LABOR_DECREE, "제8조의2", None): Scope(1, "법 제17조제2항"),
+    (LABOR_DECREE, "제30조", 1): Scope(1, "법 제55조제1항"),
+    (LABOR_DECREE, "제30조", 2): Scope(5, "법 제55조제2항"),
+    (FIXED_TERM_DECREE, "제3조", None): Scope(5, "법 제4조제1항"),
+    **{
+        (law, article, None): Scope(5, "근로기준법 제55조제2항, 같은 법 시행령 제30조제2항")
+        for law in (HOLIDAY_LAW, HOLIDAY_RULE)
+        for article in ("제2조", "제3조")
+    },
     (RETIREMENT, "제18조의2", None): Scope(300, "조문에 상시 300명 이상"),
     (RETIREMENT, "제25조", None): Scope(None, f"{_UPPER_LIMIT}(10명 미만)"),
     (EQUALITY, "제17조의3", None): Scope(None, "회사 종류에 따라 300명 또는 500명 이상(시행령 제4조)"),
@@ -109,9 +143,17 @@ def find_scope(law: str, article: str, paragraph: int | None = None) -> Scope:
             return _EXCEPTIONS[key]
     if law == RETIREMENT and _number(article)[0] == 23 and _number(article)[1]:
         return Scope(None, f"{_UPPER_LIMIT}(중소기업퇴직연금기금, 100명 미만)")
+    if law == EQUALITY_DECREE and (9, 2) <= _number(article) <= (16, 11) and article != "제16조":
+        return Scope(1, "휴가, 육아휴직, 가족돌봄에 관한 조항. 법 제3조")
     if law in ANNEXES:
         return Scope(1 if _in_annex(law, article, paragraph) else 5)
     return Scope(WHOLE_LAW.get(law))
+
+
+def is_known_law(law: str) -> bool:
+    """적용 규모를 확인한 법인가."""
+    known = {*ANNEXES, *WHOLE_LAW, EQUALITY_DECREE, *(key[0] for key in _EXCEPTIONS)}
+    return law in known
 
 
 def scope_label(min_employees: int) -> str:

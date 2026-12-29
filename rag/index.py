@@ -18,7 +18,7 @@ COLLECTION = "laws"
 DEFAULT_FOLDER = Path(__file__).resolve().parent.parent / "chroma_db" / "laws"
 
 REQUIRED = ("id", "kind", "title", "text", "url")
-OPTIONAL = ("effective_date", "min_employees", "page")
+OPTIONAL = ("heading", "effective_date", "min_employees", "page")
 
 # 저장이 잘됐는지 확인하는 질문과, 상위 3개에 나와야 하는 조항
 KNOWN_QUESTIONS = (
@@ -56,6 +56,14 @@ def find_problems(chunks: list[dict]) -> list[str]:
             problems.append(f"{name}: id가 겹침")
         seen.add(chunk.get("id"))
     return problems
+
+
+def text_for_model(title: str, heading: str | None, text: str) -> str:
+    """임베딩과 재정렬에 넘기는 글. 짧은 항도 뜻이 통하도록 법과 조문의 제목을 앞에 붙인다.
+
+    저장하고 화면에 보여 주는 원문에는 붙이지 않는다.
+    """
+    return f"{title}({heading})\n{text}" if heading else f"{title}\n{text}"
 
 
 def make_embeddings() -> OpenAIEmbeddings:
@@ -100,7 +108,8 @@ def save_chunks(chunks: list[dict], folder: Path) -> Chroma:
         raise IndexProblem(f"이미 있는 폴더에는 저장하지 않습니다: {folder}")
     texts = [chunk["text"] for chunk in chunks]
     # 임베딩에 실패했을 때 빈 폴더가 남지 않도록 폴더를 만들기 전에 끝낸다.
-    vectors = llm.call_openai("EMBEDDING", lambda: make_embeddings().embed_documents(texts))
+    labeled = [text_for_model(c["title"], c.get("heading"), c["text"]) for c in chunks]
+    vectors = llm.call_openai("EMBEDDING", lambda: make_embeddings().embed_documents(labeled))
     metadatas = [
         # 빈 값은 넣지 않는다. min_employees가 없는 조각은 규모로 거를 때 빠진다.
         {

@@ -6,7 +6,7 @@ from typing import Literal, get_args
 from pydantic import BaseModel
 
 from rag import llm
-from rag.index import open_store
+from rag.index import open_store, text_for_model
 from rag.schema import CATEGORIES, STATUSES, Source, employees_for
 from rag.scope import scope_label
 
@@ -125,7 +125,11 @@ def find_laws(
     if not llm.rerank_enabled():
         return LawSearch(sources[:top_k], RERANK_SKIPPED)
     # 지어낸 조문이 아니라 원래 질문과 얼마나 맞는지로 순서를 정한다.
-    ranked = llm.rerank(query, [f"{source.title}\n{source.text}" for source in sources])
+    documents = [
+        text_for_model(source.title, document.metadata.get("heading"), source.text)
+        for source, document in zip(sources, found)
+    ]
+    ranked = llm.rerank(query, documents)
     kept = [sources[index] for index, score in ranked if score >= min_score]
     return LawSearch(kept[:top_k], None)
 

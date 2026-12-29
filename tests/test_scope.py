@@ -1,6 +1,18 @@
 import pytest
 
-from rag.scope import EQUALITY, FIXED_TERM, HIRING, LABOR, MINIMUM_WAGE, RETIREMENT, find_scope
+from rag.scope import (
+    EQUALITY,
+    EQUALITY_DECREE,
+    FIXED_TERM,
+    HIRING,
+    HIRING_DECREE,
+    HOLIDAY_RULE,
+    LABOR,
+    LABOR_DECREE,
+    MINIMUM_WAGE,
+    RETIREMENT,
+    find_scope,
+)
 
 
 @pytest.mark.parametrize(
@@ -48,11 +60,21 @@ from rag.scope import EQUALITY, FIXED_TERM, HIRING, LABOR, MINIMUM_WAGE, RETIREM
         (RETIREMENT, "제4조", 1, 1),
         (RETIREMENT, "제18조의2", 1, 300),
         (MINIMUM_WAGE, "제5조", 2, 1),
+        # 시행령은 근거가 되는 법 조항을 따른다
+        (LABOR_DECREE, "제8조", None, 1),
+        (LABOR_DECREE, "제30조", 1, 1),
+        (LABOR_DECREE, "제30조", 2, 5),
+        (LABOR_DECREE, "제10조", 1, None),
+        (EQUALITY_DECREE, "제11조", 1, 1),
+        (HIRING_DECREE, "제2조", None, 30),
+        (HOLIDAY_RULE, "제2조", None, 5),
+        (HOLIDAY_RULE, "제4조", None, None),
         # 최소 인원으로 나타낼 수 없거나 확인하지 못한 것
         (RETIREMENT, "제23조", 1, 1),
         (RETIREMENT, "제23조의2", 1, None),
         (RETIREMENT, "제25조", 1, None),
         (EQUALITY, "제17조의3", 1, None),
+        (EQUALITY_DECREE, "제4조", 1, None),
         ("모르는 법", "제1조", None, None),
     ],
 )
