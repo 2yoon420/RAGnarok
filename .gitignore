@@ -233,3 +233,7 @@ chroma_db/
 
 # 운영체제
 .DS_Store
+
+# 공유자료 원문. 팀 안에서만 나누고 목록(data/README.md)만 올린다
+/data/*
+!/data/README.md
