@@ -22,6 +22,7 @@ from rag.scope import (
     LABOR,
     MINIMUM_WAGE,
     MINIMUM_WAGE_DECREE,
+    RETIREMENT,
     find_scope,
     scope_label,
 )
@@ -34,12 +35,16 @@ NO_VERDICT = "법에 맞는지는 이 서비스가 판단하지 않아요. 고�
 SEE_SOURCES = "질문과 관련된 조항을 찾았어요. 아래 출처의 원문을 직접 확인해 주세요."
 SEE_MORE = "질문과 관련된 조항도 아래 출처에 넣었어요. 원문을 함께 확인해 주세요."
 SEE_PENALTY = "벌칙의 내용과 예외는 아래 출처의 조문 원문에서 확인해 주세요."
+RATE_BASIS = (
+    "수습 급여의 비율(%)은 보통 월급이 기준이고 법의 비율은 최저임금이 기준이라, 두 숫자를 바로 견줄 수 없어요."
+)
 NO_PENALTY = "벌칙은 이 서비스가 설명하지 않아요. 고용노동부 상담전화 1350에서 확인할 수 있어요."
 RETRY = "\n\n앞의 답은 판단이나 결론만 있어 쓸 수 없었다. 자료에 적힌 내용만 그대로 옮겨 다시 쓴다."
 SMALL = "4명 이하"
 LARGEST = "30명 이상"  # 규모 때문에 빠진 조항이 있는지 찾을 때 쓴다
 TOP_K = 5
 MAX_NOT_APPLIED = 2
+LONG_LINE = 150
 _opening = Lock()  # 여러 질문이 동시에 벡터 DB를 처음 열면 충돌한다
 
 # 검색만으로는 잘 나오지 않거나 일부만 나오면 틀리기 쉬운 조항. 답은 적지 않고 볼 조항만 적는다.
@@ -71,6 +76,11 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     (r"계약서.*(받아야|안 ?[주줘써쓰]|못 ?받|교부|작성|써야|쓰지)", (f"{LABOR} 제17조제1항", f"{LABOR} 제17조제2항")),
     (r"공휴일|빨간 ?날|명절|설날|추석", (f"{LABOR} 제55조제2항",)),
+    (
+        r"(4|사)대 ?보험",
+        ("국민연금법 제8조제1항", "국민건강보험법 제6조제2항", "고용보험법 제8조제1항", "산업재해보상보험법 제6조"),
+    ),
+    (r"퇴직금", tuple(f"{RETIREMENT} 제{n}조제1항" for n in (4, 8, 9))),
     (r"연차", (f"{LABOR} 제60조제1항", f"{LABOR} 제60조제2항")),
     (
         r"(월급|임금|급여|주급|시급|알바비).*(안 ?[주줘준]|못 ?받|미지급|체불|밀[리려린]|떼[이먹]|주지 ?않)",
@@ -78,7 +88,17 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 # 회사 규모에 따라 적용되지 않는다고 말할 때 근거로 보여 줄 적용 범위 조항
-SCOPE_LAWS = {LABOR: f"{LABOR} 제11조제2항", FIXED_TERM: f"{FIXED_TERM} 제3조제2항", HIRING: f"{HIRING} 제3조"}
+# 왼쪽 조항을 볼 때는 오른쪽 조항을 모델에 주지 않는다. 상황이 다른 조항인데 모델이 섞어서 말한다.
+LEAVE_OUT = {
+    f"{MINIMUM_WAGE_DECREE} 제3조": (f"{MINIMUM_WAGE} 제6조",),  # 수습의 최저임금 ↔ 일반 최저임금
+    # 공고와 계약서의 차이 ↔ 계약서와 법·실제 근로조건·취업규칙의 차이
+    f"{HIRING} 제4조제3항": tuple(f"{LABOR} 제{n}조" for n in (15, 19, 97)),
+}
+SCOPE_LAWS = {  # 법: (적용되는 최소 인원, 적용 범위 조항)
+    LABOR: (5, f"{LABOR} 제11조제2항"),
+    FIXED_TERM: (5, f"{FIXED_TERM} 제3조제2항"),
+    HIRING: (30, f"{HIRING} 제3조"),
+}
 
 # 질문에 적힌 4명 이하 회사. "4명 이상"이나 "직원 4명이 야근하면"은 회사 크기가 아니므로 뺀다.
 _SMALL = re.compile(
@@ -87,37 +107,49 @@ _SMALL = re.compile(
     r"(?! ?이? ?(이상|넘|초과|(같이 |함께 |모두 )?(야근|연장|휴일|주말|잔업)))"
     r"|(?<![\d,])(5|다섯) ?(명|인) ?미만"
 )
-_ASKS_VERDICT = re.compile(r"위법|불법|위반|괜찮|문제(가|는)? ?(없|있|되|돼|될)|사기")
+_ASKS_VERDICT = re.compile(r"위법|불법|위반|괜찮|문제(가|는)? ?(없|있|되|돼|될)|사기|도 (되나|되는|되죠|될까|돼요|됩니까)")
 _ASKS_PENALTY = re.compile(r"처벌|벌금|징역|과태료|벌칙|감옥")
+_PAY_RATE = re.compile(r"(월급|급여|임금|연봉).{0,8}\d+ ?(%|퍼센트|프로)")
 _PENALTY_LAW = re.compile(r"벌칙|과태료")
 
 # 이 서비스는 법을 어겼는지 판정하지 않고, 형량은 모델이 자주 틀린다. 이런 문장은 보내지 않는다.
 _VERDICT = re.compile(
-    r"합법|적법|위배|위반|무효|유효|효력이 없|부합|충족(?!하면|한 경우|할 때)|맞지 않|문제(가|는)? ?(없|있|되|돼|될)|괜찮|(바꾼|어긴) 것|해당(해|합|돼|됩)"
-    r"|법(에서|에서는|적으로|으로|이)? ?(허용|정당|가능)|기준에 (맞|따라 설정)|의미(예요|입니다|해요|합니다)|징역|벌금|과태료|처벌|벌칙"
+    r"합법|적법|위배|위반|무효|유효|효력이 없|부합|충족(?!하면|한 경우|할 때)|맞지 않|문제(가|는)? ?(없|있|되|돼|될)|괜찮|(바꾼|어긴) 것|해당(해|합|돼|됩|되지)"
+    r"|법(에서|에서는|적으로|으로|이)? ?(허용|정당|가능)|기준에 (맞|따라 설정)|의미(예요|입니다|해요|합니다)"
+    r"|허용(되|돼|된|될|됩)|적용될 수 없|기준보다|최저임금(액)?보다.{0,12}(낮|적)게.{0,8}수 없"
+    r"|근로계약이 아니|기준과.{0,25}(일치|다르|달라|어긋)|최저임금.{0,25}이하로.{0,6}(해야|줘야)"
+    r"|한도를 (넘|초과)|초과하고 있|(수정|변경)하는 것이|징역|벌금|과태료|처벌|벌칙"
 )
 # 모델이 자료를 이어 스스로 내린 결론은 자주 틀린다.
 _CONCLUSION = re.compile(r"^(따라서|그러므로|그래서|결론적으로|즉|그 결과)[ ,]|므로|때문에|(내용|조건)이 (돼|되|됩)")
+# 앞 문장을 뺐을 때 혼자 남으면 어색한 이음말과, 무엇을 가리키는지 알 수 없는 말
+_CONNECTIVE = re.compile(r"^(하지만|그러나|그렇지만|다만|단|또한|또|그리고|반면|반면에|더불어|예를 들어|같은 법 (시행령 )?제\S+(에 따라|에 따르면))[ ,]+")
+_POINTS_BACK = re.compile(r"^(이는|이것은|이를|이때|이 경우|이런 경우|이러한 경우|그 경우)[ ,]")
 # 근거로 든 자료에 이 낱말이 없는데 쓰면 지어낸 것으로 본다.
 _ONLY_IF_CITED = ("우선", "자동", "무조건", "해석")
 # 계약서의 "월급의 90%"와 법의 "최저임금의 90%"는 기준이 다른데 모델이 자주 섞는다.
-_WAGE_RATE = re.compile(r"(?<!최저)(?<!통상)(월급|급여|임금)(을|의|은|이)? ?(약 )?\d+ ?(%|퍼센트)")
+_WAGE_RATE = re.compile(r"(?<!최저)(?<!통상)(월급|급여|임금)(을|를|의|은|는|이|가)? ?(약 )?\d+ ?(%|퍼센트)")
+# 수습 3개월은 최저임금을 낮출 수 있는 기간이다. 모델은 수습 자체를 3개월까지만 둘 수 있다고 잘못 말한다.
+_PROBATION_LIMIT = re.compile(r"수습 ?(기간)?[은을이].{0,40}(이내|까지|이하|넘|초과).{0,12}(정해야|정하도록|해야|제한|둘 수 (있|없)|할 수 없)")
+_RIGHT = re.compile(r"(요구|청구|주장|신청)(?=[을를]? ?할 (?:수|권리가) 있)")
 # 자료에 없다는 말은 근거를 보여 줄 수 없다.
 _ABSENCE = re.compile(
-    r"(내용|규정|제한|조항|조건|언급|명시|항목|기준|요소)(이|가|은|는|도|된 것은|된 바)? ?(별도로 |따로 |전혀 )?"
-    r"(없|적혀 있지 않|확인되지 않|나와 있지 않|(되어|돼) 있지 않)|(되어|돼|적혀|들어) 있지 않"
+    r"(내용|규정|제한|조항|조건|언급|명시|항목|기준|요소|사유)(이|가|은|는|도|된 것은|된 바)? ?(별도로 |따로 |전혀 )?"
+    r"(없|적혀 있지 않|확인되지 않|나와 있지 않|(되어|돼) 있지 않)|(되어|돼|적혀|들어) 있지 않|(금지|제한)(하지|하고 있지|되지) 않"
 )
 
 _SYSTEM = f"""근로계약서에 서명하기 전인 사람의 질문에 쉬운 말로 답한다. {DOCUMENT_RULE}
 
-받는 자료는 번호가 붙은 법령([1], [2] …), 채용공고의 줄([공1] …), 근로계약서의 줄([계1] …)이다.
+받는 자료는 이름표가 붙은 법령([1], [2] …), 채용공고의 줄([공a], [공b] …), 근로계약서의 줄([계a], [계b] …)이다. 줄의 이름표는 문서에 적힌 "제1조", "1."과 관계없다.
 
 - sentences: 답을 한 문장씩 네 문장까지. 물어본 것에 먼저 답한다.
-  - text: "~해요"체 한 문장. 번호는 적지 않는다.
-  - refs: 그 문장의 내용이 적혀 있는 자료의 번호. 예: ["2"], ["계5"], ["공3", "계5"]. 그 번호의 자료에 적힌 내용만 text에 쓴다. 근거가 없는 문장은 만들지 않는다.
+  - text: "~해요"체 한 문장. 이름표는 적지 않는다.
+  - refs: 그 문장의 내용이 적혀 있는 자료의 이름표. 예: ["2"], ["계e"], ["공c", "계e"]. 그 이름표의 자료에 적힌 내용만 text에 쓴다. 근거가 없는 문장은 만들지 않는다.
 - "받을 수 있나요", "해야 하나요", "며칠인가요"처럼 권리나 기준을 물으면 법령을 근거로 답하고, 법령에 있는 조건과 예외를 빠뜨리지 않는다. 공고나 계약서에도 관련된 조건이 있으면 "계약서에는 ~"처럼 어디에 적힌 것인지 밝혀 덧붙인다.
 - "적혀 있나요", "제 월급은 얼마인가요"처럼 문서의 내용을 물으면 공고와 계약서를 근거로 답한다.
 - 조항이 정해 둔 상황(예: 경영상 이유로 해고할 때)이 질문과 다르면 쓰지 않는다.
+- 최저임금법의 수습 3개월은 최저임금을 낮출 수 있는 기간이다. 수습기간 자체의 한도가 아니다.
+- 공고와 계약서의 내용이 다르면 "공고에는 ~", "계약서에는 ~"처럼 나누어 말한다.
 - 채용공고는 근로계약이 아니다. 근로계약에 관한 조항을 공고에 그대로 적용하지 않는다.
 - 조항에 조건이나 "다음 각 호"가 있으면 누구에게나 되는 것처럼 쓰지 않는다. 어떤 조건이 있는지 함께 적는다.
 - 조항의 내용만 옮긴다. "~므로", "따라서"로 이어 새 결론을 만들지 않는다. 기준이 다른 비율이나 금액(예: 월급의 90%와 최저임금의 90%)을 같은 것으로 다루지 않는다.
@@ -205,6 +237,8 @@ def _collect_laws(
     found = find_laws(question, company_size, TOP_K)
     laws = [law for law in always if law.min_employees <= employees]
     laws += [law for law in get_laws([source.title for source in found.sources]) if law not in laws]
+    left_out = tuple(title for law in always for title in LEAVE_OUT.get(law.title, ()))
+    laws = [law for law in laws if not law.title.startswith(left_out)]
     must_tell = [law for law in always if law.min_employees > employees]
     if must_tell:
         # 적용되지 않는 조항은 코드가 알린다. 적용 범위 조항까지 주면 모델이 법 전체가 적용되지 않는다고 말한다.
@@ -262,7 +296,7 @@ def _is_supported(
     text = sentence.text.strip()
     if not text or not sentence.refs or any(ref not in laws and ref not in lines for ref in sentence.refs):
         return False
-    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE)):
+    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE, _PROBATION_LIMIT)):
         return False
     cited = [laws[ref] for ref in sentence.refs if ref in laws]
     quoted = " ".join(lines[ref] for ref in sentence.refs if ref in lines)
@@ -271,6 +305,9 @@ def _is_supported(
         return False
     if any(word in text and word not in source for word in _ONLY_IF_CITED):
         return False
+    # 조문에 없는 권리를 만들지 않는다.
+    if any(right not in " ".join(law.text for law in cited) for right in _RIGHT.findall(text)):
+        return False
     # 법원에 청구해야 하는 일을 누구나 바로 받을 수 있는 것처럼 말하면 안 된다.
     if "청구" in text and "법원" in source and "법원" not in text:
         return False
@@ -278,6 +315,9 @@ def _is_supported(
         return False
     # 두 문서가 다를 때 무엇이 적용되는지는 문서만 보고 말할 수 없다.
     if not cited and re.search(r"다르면|다를 (경우|때)|다르더라도|공고와 다른", text):
+        return False
+    # 공고는 근로계약이 아니므로 공고의 조건을 그대로 지켜야 한다고 말할 수 없다.
+    if any(ref.startswith("공") for ref in sentence.refs) and re.search(r"적용.{0,3}야|(지켜|따라|지급해|줘)야", text):
         return False
     # 법이 정한 내용이라고 말하려면 법령을 근거로 들어야 한다. 문서에 적힌 말을 옮길 때는 괜찮다.
     if not cited and (name_document or "법" in text.replace("방법", "")) and not re.search(r"공고|계약서", text):
@@ -289,9 +329,46 @@ def _is_supported(
     return find_wording_problem(text, sources) is None
 
 
-def _number_lines(document: str, mark: str) -> dict[str, str]:
-    lines = [line.strip() for line in document.splitlines() if line.strip()]
-    return {f"{mark}{number}": line for number, line in enumerate(lines, 1)}
+def _keep_supported(sentences: list[_Sentence], *known) -> list[_Sentence]:
+    """확인을 통과한 문장만 남긴다. 바로 앞 문장을 뺐으면 이어지는 말도 다듬거나 뺀다."""
+    kept, dropped = [], False
+    for sentence in sentences:
+        if not _is_supported(sentence, *known) or (dropped and _POINTS_BACK.search(sentence.text)):
+            dropped = True
+            continue
+        if dropped or not kept:
+            sentence.text = _CONNECTIVE.sub("", sentence.text.strip())
+        kept.append(sentence)
+        dropped = False
+    return kept
+
+
+def _name_documents(sentences: list[_Sentence], documents: dict[str, dict[str, str]]) -> None:
+    """공고만 본 문장과 계약서만 본 문장이 함께 있으면 어느 문서의 내용인지 앞에 적는다."""
+    names = {"posting": "공고에는 이렇게 적혀 있어요: ", "contract": "계약서에는 이렇게 적혀 있어요: "}
+    only = [next((k for k in names if all(ref in documents[k] for ref in s.refs)), None) for s in sentences]
+    if set(names) <= set(only):
+        for sentence, kind in zip(sentences, only):
+            if kind and not re.search(r"공고|계약서", sentence.text):
+                sentence.text = names[kind] + sentence.text
+
+
+def _split_lines(document: str) -> list[str]:
+    """문서를 줄로 나눈다. 줄바꿈 없이 붙여 넣은 긴 줄은 조, 항목, 문장에서 나눈다."""
+    lines = []
+    for line in document.splitlines():
+        if len(line) > LONG_LINE:
+            lines += re.split(r"(?<=다\.)\s+|\s+(?=제\s?\d+조\s?[(\[])|\s+(?=\d{1,2}\.\s)|\s+(?=[-○●▪■]\s)", line)
+        else:
+            lines.append(line)
+    return [line.strip() for line in lines if line.strip()]
+
+
+def _name_lines(document: str, mark: str) -> dict[str, str]:
+    """줄마다 이름표를 붙인다. 숫자를 쓰면 모델이 계약서의 "제6조"를 여섯째 줄로 잘못 안다."""
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    names = (f"{mark}{a}{b}" for a in ("", *letters, *(x + y for x in letters for y in letters)) for b in letters)
+    return dict(zip(names, _split_lines(document)))
 
 
 def _show(numbered: dict[str, str]) -> str:
@@ -300,9 +377,9 @@ def _show(numbered: dict[str, str]) -> str:
 
 def _write_answer(
     question: str, posting: str, contract: str, laws: list[Law], others: list[Law], name_document: bool
-) -> tuple[list[str], list[Law], list[dict], list[Law]]:
-    """(확인을 통과한 문장, 근거로 쓴 법령, 근거로 쓴 문서의 줄, 모델이 고른 적용되지 않는 법령)."""
-    documents = {"posting": _number_lines(posting, "공"), "contract": _number_lines(contract, "계")}
+) -> tuple[list[str], list[Law], list[dict], list[Law], bool]:
+    """(확인을 통과한 문장, 근거로 쓴 법령, 근거로 쓴 문서의 줄, 모델이 고른 적용되지 않는 법령, 문장을 뺐는지)."""
+    documents = {"posting": _name_lines(posting, "공"), "contract": _name_lines(contract, "계")}
     lines = documents["posting"] | documents["contract"]
     numbered = {str(number): law for number, law in enumerate(laws, 1)}
     skipped = {number: law for number, law in enumerate(others, len(laws) + 1)}
@@ -318,11 +395,16 @@ def _write_answer(
     for retry in ("", RETRY):
         reply = llm.ask_json("LLM", _SYSTEM, user + retry, _Reply, think=True)
         for sentence in reply.sentences:
-            sentence.text = re.sub(r"\s*(\[[공계]?\d+\]|\([공계]\d+\)|\(\))", "", sentence.text)
+            sentence.text = re.sub(r"\s*(\[(\d+|[공계][a-z]+)\]|\([공계][a-z]+\)|\(\))", "", sentence.text)
+            sentence.text = re.sub(r"니다요(?=\.?$)", "니다", sentence.text.strip())
+            # "90% 이하로 줄 수 없다"는 90%도 안 된다는 뜻이 되어 틀린다.
+            if "최저임금" in sentence.text:
+                sentence.text = re.sub(r"이하로(?=.{0,20}(수 없|안 [돼되된됩]))", "미만으로", sentence.text)
             sentence.refs = [re.sub(r"[\[\]\s]", "", ref) for ref in sentence.refs]
-        kept = [s for s in reply.sentences if _is_supported(s, question, numbered, lines, name_document)]
+        kept = _keep_supported(reply.sentences, question, numbered, lines, name_document)
         if kept or not reply.sentences:
             break
+    _name_documents(kept, documents)
     refs = list(dict.fromkeys(ref for sentence in kept for ref in sentence.refs))
     quotes = [
         {"kind": kind, "title": title, "text": documents[kind][ref]}
@@ -336,6 +418,7 @@ def _write_answer(
         [numbered[ref] for ref in refs if ref in numbered],
         quotes,
         not_applied[:MAX_NOT_APPLIED],
+        len(kept) < len(reply.sentences),
     )
 
 
@@ -367,19 +450,29 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
 
     always = get_laws([title for words, titles in ALWAYS_READ if re.search(words, question) for title in titles])
     laws, must_tell, others, warning = _collect_laws(question, company_size, always)
-    answer, used, quotes, picked = _write_answer(question, posting, contract, laws, must_tell + others, bool(must_tell))
+    answer, used, quotes, picked, dropped = _write_answer(
+        question, posting, contract, laws, must_tell + others, bool(must_tell)
+    )
     related = [law for law in laws if law in always and not _PENALTY_LAW.search(law.heading or "")]
-    if related and not used:
-        # 문서에 적힌 내용만 답했거나 쓸 문장이 없으면 볼 조항을 알린다.
-        used = related
+    unseen = [law for law in related if law not in used]
+    if unseen and (dropped or not used):
+        # 문장을 뺐거나 문서에 적힌 내용만 답했으면 빠진 내용이 있을 수 있어 볼 조항을 알린다.
+        used += unseen
         answer.append(SEE_MORE if answer else SEE_SOURCES)
     # 적용되는 법령으로 답했으면 모델이 고른 다른 조항은 덧붙이지 않는다. 관련 없는 조항이 섞인다.
     not_applied = must_tell or ([] if used else picked)
     if not_applied:
         told = _tell_not_applied(not_applied, company_size)
         answer = answer + told if company_size == "모름" else told + answer
-        reasons = [SCOPE_LAWS[name] for name in SCOPE_LAWS if any(law.title.startswith(f"{name} 제") for law in not_applied)]
+        reasons = [
+            title
+            for name, (minimum, title) in SCOPE_LAWS.items()
+            if any(law.title.startswith(f"{name} 제") and law.min_employees == minimum for law in not_applied)
+        ]
         used += [law for law in get_laws(reasons) if law not in used]
+    about_rate = any(law.title == f"{MINIMUM_WAGE_DECREE} 제3조" for law in used)
+    if about_rate and any(_PAY_RATE.search(text) for text in (question, *(quote["text"] for quote in quotes))):
+        answer.append(RATE_BASIS)
     if _ASKS_PENALTY.search(question):
         penalties = [law for law in laws if law in always and _PENALTY_LAW.search(law.heading or "")]
         used += [law for law in penalties if law not in used]
