@@ -55,7 +55,7 @@ def test_없는_항목이나_상태는_오류이고_받은_값을_보여_주지_
 
 def test_확인할_개수는_불리_빠짐_재확인의_합이다():
     result = make_result([make_item(status=status) for status in (*STATUSES, "불리")])
-    assert result.counts == {"불리": 2, "빠짐": 1, "재확인": 1, "우대": 1, "일치": 1}
+    assert result.counts == {"불리": 2, "빠짐": 1, "재확인": 1, "우대": 1, "일치": 1, "추가": 1}
     assert result.check_count == 4
 
 

@@ -25,7 +25,8 @@ Category = Literal[
     "퇴직금",
     "4대보험",
 ]
-Status = Literal["불리", "빠짐", "재확인", "우대", "일치"]
+# 추가: 계약서에만 있고 유리하지도 불리하지도 않은 조건
+Status = Literal["불리", "빠짐", "재확인", "우대", "일치", "추가"]
 CompanySize = Literal["모름", "4명 이하", "5~29명", "30명 이상"]
 
 CATEGORIES: tuple[str, ...] = get_args(Category)

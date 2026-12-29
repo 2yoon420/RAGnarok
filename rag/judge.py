@@ -19,7 +19,7 @@ ABSENT = "(적혀 있지 않음)"
 
 class _Verdict(BaseModel):
     category: Category
-    status: Literal["불리", "재확인", "우대", "일치"]
+    status: Literal["불리", "재확인", "우대", "일치", "추가"]
 
 
 class _Verdicts(BaseModel):
@@ -38,6 +38,7 @@ _JUDGE_SYSTEM = f"""채용공고와 근로계약서에서 뽑은 조건을 항�
 - 불리: 계약서의 조건이 공고보다 나쁘다.
 - 우대: 계약서의 조건이 공고보다 좋다.
 - 재확인: 한쪽이 모호하거나 "회사 규정에 따름", "협의"처럼 정해지지 않아 같은지 알 수 없다. 계산해야만 알 수 있는 것도 재확인이다.
+- 추가: 공고에 없고 계약서에만 있으며, 유리하지도 불리하지도 않다.
 
 항목별 규칙
 - 고용 형태: 공고가 정규직인데 계약서에 계약이 끝나는 날이나 기간이 있으면 불리. 계약서에 기간을 정하지 않는다고 적혀 있으면 일치.
@@ -46,7 +47,7 @@ _JUDGE_SYSTEM = f"""채용공고와 근로계약서에서 뽑은 조건을 항�
 - 휴일, 연차, 4대보험: 법에 따른다는 말과 그 내용을 풀어 쓴 말은 일치.
 - 근무 장소, 업무내용: 회사가 마음대로 바꿀 수 있다는 말이 계약서에만 있으면 재확인.
 
-공고에 "{ABSENT}"이면 계약서에만 있는 조건이다. 일할 사람에게 부담이 되면(위약금, 임금을 깎는 수습, 수당을 임금에 포함 등) 불리, 혜택이 늘면 우대, 근로조건을 보통으로 적은 것이면 일치, 판단하기 어려우면 재확인.
+공고에 "{ABSENT}"이면 계약서에만 있는 조건이다. 일할 사람에게 부담이 되면(위약금, 임금을 깎는 수습, 수당을 임금에 포함 등) 불리, 혜택이 늘면 우대, 근로조건을 보통으로 적은 것이면 추가, 판단하기 어려우면 재확인. 이때 일치는 쓰지 않는다. 공고에도 있는 조건에는 추가를 쓰지 않는다.
 
 verdicts에 받은 항목을 빠짐없이 한 번씩 넣는다."""
 
@@ -77,7 +78,16 @@ def judge_meaning(
     found: dict[str, str] = {}
     for verdict in answer.verdicts:
         found.setdefault(verdict.category, verdict.status)
-    return {category: found.get(category, "재확인") for category in pairs}
+    statuses = {}
+    for category, (posting, _) in pairs.items():
+        status = found.get(category, "재확인")
+        # 한쪽에만 있으면 "일치"일 수 없고, 양쪽에 있으면 "추가"일 수 없다.
+        if posting is None and status == "일치":
+            status = "추가"
+        elif posting is not None and status == "추가":
+            status = "재확인"
+        statuses[category] = status
+    return statuses
 
 
 _EXPLAIN_SYSTEM = f"""근로계약서에 서명하기 전인 사람에게 공고와 계약서의 차이를 쉬운 말로 알려 준다. {DOCUMENT_RULE}

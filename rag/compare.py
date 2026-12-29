@@ -100,8 +100,8 @@ def _simple_explanation(status: str, posting: Condition | None) -> str:
             if posting
             else "공고에는 없던 좋은 조건이 계약서에 있어요."
         )
-    if posting is None:
-        return "공고에는 없고 계약서에만 적혀 있어요. 공고와 어긋나는 내용은 아니에요."
+    if status == "추가":
+        return "공고에는 없고 계약서에만 적혀 있어요."
     return "공고와 계약서의 내용이 같아요."
 
 

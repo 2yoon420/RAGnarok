@@ -102,7 +102,7 @@ def by_category(result):
     return {item["category"]: item for item in result["items"]}
 
 
-def test_다섯_상태가_모두_나오고_형식이_PRD와_같다(searches):
+def test_여섯_상태가_모두_나오고_형식이_PRD와_같다(searches):
     result = compare_contract(POSTING, CONTRACT, "30명 이상")
     CompareResult.model_validate(json.loads(json.dumps(result, ensure_ascii=False)))
     assert list(result) == ["mode", "warning", "check_count", "counts", "suggestions", "items"]
@@ -118,7 +118,7 @@ def test_다섯_상태가_모두_나오고_형식이_PRD와_같다(searches):
         "고용 형태": "불리",
         "임금": "일치",
         "식대": "우대",
-        "근로시간": "일치",
+        "근로시간": "추가",
         "휴일": "빠짐",
         "연차": "빠짐",
         "근무 장소": "일치",
@@ -127,6 +127,15 @@ def test_다섯_상태가_모두_나오고_형식이_PRD와_같다(searches):
     assert set(statuses.values()) == set(STATUSES)
     assert (result["mode"], result["warning"], result["suggestions"]) == ("llm", None, [])
     assert result["check_count"] == 4
+
+
+def test_계약서에만_있는_조건은_추가이고_사실만_적는다(searches):
+    result = compare_contract(POSTING, CONTRACT, "5~29명")
+    item = by_category(result)["근로시간"]
+    assert (item["status"], item["posting"], item["contract"]) == ("추가", None, "08:00~17:00")
+    assert item["explanation"] == "공고에는 없고 계약서에만 적혀 있어요."
+    assert (item["question"], item["sources"]) == (None, [])
+    assert result["counts"]["추가"] == 1
 
 
 def test_확인할_항목에만_법령과_물어볼_말을_붙인다(searches):
