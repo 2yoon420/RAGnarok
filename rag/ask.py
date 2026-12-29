@@ -42,6 +42,8 @@ RATE_BASIS = (
 )
 NO_PENALTY = "벌칙은 이 서비스가 설명하지 않아요. 고용노동부 상담전화 1350에서 확인할 수 있어요."
 RETRY = "\n\n앞의 답은 판단이나 결론만 있어 쓸 수 없었다. 자료에 적힌 내용만 그대로 옮겨 다시 쓴다."
+# 모델이 답할 조항이 있는데도 가끔 빈 답을 낸다. 답이 없는 질문에 억지로 답하지 않게 비워도 된다고 함께 알린다.
+RETRY_EMPTY = "\n\n법령을 하나씩 다시 살핀다. 질문한 내용을 바로 정한 조항이 있으면 그 내용을 sentences에 쓴다. 없으면 sentences를 비운다."
 SMALL = "4명 이하"
 LARGEST = "30명 이상"  # 규모 때문에 빠진 조항이 있는지 찾을 때 쓴다
 TOP_K = 5
@@ -72,8 +74,8 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"(공고|광고).*(계약|달라|다르|다른|바뀌|바꾸)|계약.*(공고|광고)",
         (f"{HIRING} 제4조제3항",),
     ),
-    (
-        r"(계약직|기간제).*(\d ?년|정규직|최대|계속|몇 ?년)|재계약|정규직.*(전환|바꿔|바뀌)|계약.*(갱신|만료|연장)|갱신.*계약|계약(이|은|도)? ?(기간이? ?)?(끝나|끝났|종료)",
+    (  # 집이나 휴대폰 계약의 갱신은 근로계약과 관계없다
+        r"^(?!.*(전세|월세|임대|임차|집주인|보증금|부동산|휴대폰|핸드폰|통신사)).*((계약직|기간제).*(\d ?년|정규직|최대|계속|몇 ?년)|재계약|정규직.*(전환|바꿔|바뀌)|계약.*(갱신|만료|연장)|갱신.*계약|계약(이|은|도)? ?(기간이? ?)?(끝나|끝났|종료))",
         (f"{FIXED_TERM} 제4조제1항", f"{FIXED_TERM} 제4조제2항"),
     ),
     (
@@ -649,7 +651,8 @@ def _write_answer(
     )
     if "임산부" in question and not _EXPECTING.search(question):
         user += f"\n\n{SPLIT_EXPECTING}"
-    for retry in ("", RETRY):
+    retry = ""
+    for _ in range(2):
         reply = llm.ask_json("LLM", _SYSTEM, user + retry, _Reply, think=True)
         for sentence in reply.sentences:
             sentence.text = re.sub(r"\s*(\(?\[(\d+|[공계][a-z]+)\]\)?|\([공계][a-z]+\)|\(\))", "", sentence.text)
@@ -665,8 +668,9 @@ def _write_answer(
                 sentence.text = re.sub(r"이하로(?=.{0,20}(수 없|안 [돼되된됩]))", "미만으로", sentence.text)
             sentence.refs = [re.sub(r"[\[\]\s]", "", ref) for ref in sentence.refs]
         kept = _keep_supported(reply.sentences, question, numbered, lines, name_document)
-        if kept or not reply.sentences:
+        if kept or (not reply.sentences and any(number in skipped for number in reply.not_applied)):
             break
+        retry = RETRY if reply.sentences else RETRY_EMPTY
     _name_documents(kept, documents)
     refs = list(dict.fromkeys(ref for sentence in kept for ref in sentence.refs))
     quotes = [

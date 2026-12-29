@@ -140,6 +140,29 @@ def test_모델이_답을_찾지_못하면_근거가_없다고_한다():
     assert result == {"answer": None, "sources": [], "warning": None}
 
 
+def test_모델이_빈_답을_내면_한_번만_더_묻는다(model, monkeypatch):
+    def answer_second(*args, **kwargs):
+        model.sentences = [("연차는 15일이에요.", ["근로기준법 제60조제1항"])] if model.users else []
+        return model(*args, **kwargs)
+
+    monkeypatch.setattr(llm, "ask_json", answer_second)
+    result = answer_question("휴가는 며칠인가요?", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"] == "연차는 15일이에요." and titles(result) == ["근로기준법 제60조제1항"]
+    assert [ask.RETRY_EMPTY in user for user in model.users] == [False, True]
+
+
+def test_다시_물어도_비어_있으면_그만_묻는다(model):
+    model.not_applied = ["99"]  # 받지 않은 번호는 답으로 보지 않는다
+    assert answer_question("내년 월급은 얼마나 오르나요?", POSTING, CONTRACT, "30명 이상")["answer"] is None
+    assert len(model.users) == 2
+
+
+def test_적용되지_않는_조항을_고른_답은_빈_답으로_보지_않는다(model):
+    model.not_applied = ["채용절차법 제4조제3항"]
+    answer_question("광고한 조건을 바꿔도 되나요?", POSTING, CONTRACT, "5~29명")
+    assert len(model.users) == 1
+
+
 @pytest.mark.parametrize("size", SIZE_TO_EMPLOYEES)
 def test_회사_규모에_적용되지_않는_법령은_출처로_쓰지_않는다(model, size):
     model.sentences = [(f"{text}.", [title]) for title, _, text, _ in LAWS]
@@ -493,6 +516,7 @@ def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title)
         ("아내가 출산하면 남편도 휴가가 있나요?", "근로기준법 제74조제1항"),
         ("아내가 유산했는데 휴가가 있나요?", f"{EQUALITY} 제18조의2제1항"),
         ("고용보험에 꼭 들어야 하나요?", "고용보험법 시행령 제3조제1항"),
+        ("전세 계약을 갱신해 달라고 할 수 있나요?", "기간제법 제4조제1항"),
     ],
 )
 def test_다른_주제의_질문에는_조항을_붙이지_않는다(question, title):
