@@ -1,0 +1,274 @@
+"""질문에 답하기를 가짜 모델과 가짜 벡터 DB로 확인한다. 공고와 계약서는 직접 지은 글이다."""
+
+import logging
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from app.schemas import Answer
+from rag import ask, llm
+from rag.ask import NO_PENALTY, NO_VERDICT, SEE_MORE, SEE_PENALTY, SEE_SOURCES, UNKNOWN_SIZE_WARNING, answer_question
+from rag.index import save_chunks
+from rag.llm import ModelConnectionError
+from rag.schema import SIZE_TO_EMPLOYEES
+
+POSTING = """달빛 빵집 채용
+임금: 월 230만 원
+휴일: 일요일"""
+CONTRACT = """달빛 빵집 계약서
+임금: 월급 2,200,000원
+연락처: 010-1234-5678"""
+
+# (이름, 조문 제목, 원문, 최소 인원). 원문은 시험을 위해 짧게 지었다.
+LAWS = [
+    ("근로기준법 제11조제1항", "적용 범위", "상시 5명 이상인 곳에 적용한다", 1),
+    ("근로기준법 제11조제2항", "적용 범위", "상시 4명 이하인 곳에는 일부를 적용한다", 1),
+    ("근로기준법 제23조제1항", "해고 등의 제한", "정당한 이유 없이 해고하지 못한다", 5),
+    ("근로기준법 제26조", "해고의 예고", "해고는 30일 전에 예고한다", 1),
+    ("근로기준법 제43조제1항", "임금 지급", "임금은 전액을 지급한다", 1),
+    ("근로기준법 제56조제1항", "연장 근로", "연장근로에는 100분의 50 이상을 더한다", 5),
+    ("근로기준법 제60조제1항", "연차 유급휴가", "80퍼센트 이상 출근하면 15일의 휴가를 준다", 5),
+    ("근로기준법 제107조제1항", "벌칙", "제43조를 지키지 않으면 벌칙이 있다", 5),
+    ("근로자퇴직급여 보장법 제8조제1항", "퇴직금", "1년에 30일분의 평균임금을 준다", 1),
+    ("채용절차법 제3조", "적용범위", "상시 30명 이상인 곳에 적용한다", 30),
+    ("채용절차법 제4조제3항", "거짓 광고 금지", "광고한 조건을 불리하게 바꾸지 않는다", 30),
+]
+
+
+class FakeModel:
+    """정해 둔 문장을 답하는 가짜 모델. refs에 적은 법령 이름은 받은 번호로 바꾼다."""
+
+    def __init__(self):
+        self.sentences = []
+        self.not_applied = []
+        self.users = []
+
+    def number(self, name):
+        for line in self.users[-1].split("\n"):
+            if name in line and line.startswith("["):
+                return line[1 : line.index("]")]
+        return name
+
+    def __call__(self, task, system, user, schema, think=False):
+        self.users.append(user)
+        sentences = [{"text": text, "refs": [self.number(ref) for ref in refs]} for text, refs in self.sentences]
+        not_applied = [int(self.number(name)) for name in self.not_applied]
+        return schema(sentences=sentences, not_applied=not_applied)
+
+
+@pytest.fixture(autouse=True)
+def store(fake_embeddings, tmp_path, monkeypatch):
+    chunks = [
+        {
+            "id": title.replace(" ", "-"),
+            "kind": "law",
+            "title": title,
+            "heading": heading,
+            "text": text,
+            "url": "https://law.test/",
+            "effective_date": "2026-01-01",
+            "min_employees": employees,
+            "page": None,
+        }
+        for title, heading, text, employees in LAWS
+    ]
+    save_chunks(chunks, tmp_path / "db")
+    monkeypatch.setenv("CHROMA_DIR", str(tmp_path / "db"))
+    monkeypatch.setenv("RERANK_BASE_URL", "https://rerank.test/v1")
+    monkeypatch.setattr(llm, "rerank", lambda query, documents: [(i, 0.9) for i in range(len(documents))])
+
+
+@pytest.fixture(autouse=True)
+def model(monkeypatch):
+    fake = FakeModel()
+    monkeypatch.setattr(llm, "ask_json", fake)
+    return fake
+
+
+def titles(result):
+    return [source["title"] for source in result["sources"]]
+
+
+def test_근거가_있는_답과_저장된_원문을_서버의_형식으로_돌려준다(model):
+    model.sentences = [
+        ("1년 동안 80% 이상 출근하면 15일의 휴가를 받아요.", ["근로기준법 제60조제1항"]),
+        ("계약서에는 월급이 220만원으로 적혀 있어요.", ["계2"]),
+    ]
+    # 질문이나 근거에 없는 숫자(1년)가 있으면 버리므로 질문에 적는다
+    result = answer_question("1년 일하면 연차는 며칠인가요?", POSTING, CONTRACT, "5~29명")
+    Answer.model_validate(result)
+    assert result["answer"].count("\n") == 1 and result["warning"] is None
+    law, quote = result["sources"]
+    assert (law["title"], law["text"], law["scope"]) == ("근로기준법 제60조제1항", LAWS[6][2], "상시 5명 이상")
+    assert quote == {"kind": "contract", "title": "근로계약서", "text": "임금: 월급 2,200,000원"}
+
+
+@pytest.mark.parametrize("text, refs", [
+    ("연차는 20일이에요.", ["근로기준법 제60조제1항"]),  # 근거에 없는 숫자
+    ("연차는 근로기준법 제61조에 있어요.", ["근로기준법 제60조제1항"]),  # 받지 않은 조문
+    ("이 계약서는 위법이에요.", ["계2"]),
+    ("이 계약서는 법의 기준을 충족해요.", ["계2"]),
+    ("계약서에는 최소 기준을 충족하는 조건이 적혀 있어요.", ["계2"]),
+    ("공고와 계약서가 다르면 계약서의 조건이 적용돼요.", ["계2"]),
+    ("벌금을 내야 해요.", ["근로기준법 제60조제1항"]),
+    ("따라서 연차를 받을 수 있어요.", ["근로기준법 제60조제1항"]),
+    ("계약서가 우선해요.", ["계2"]),
+    ("계약서에는 연차에 대한 내용이 없어요.", ["계2"]),
+    ("휴가를 받을 수 있어요.", []),  # 근거 없음
+    ("휴가를 받을 수 있어요.", ["99"]),  # 받지 않은 번호
+    ("법으로 휴가가 정해져 있어요.", ["계1"]),  # 법령을 근거로 들지 않고 법을 말함
+])
+def test_확인하지_못한_문장은_보여_주지_않는다(model, text, refs):
+    model.sentences = [(text, refs)]
+    # 한 번 다시 묻고, 그래도 쓸 문장이 없으면 볼 조항만 알린다
+    result = answer_question("연차는 며칠인가요?", POSTING, CONTRACT, "5~29명")
+    assert result["answer"] == SEE_SOURCES and titles(result) == ["근로기준법 제60조제1항"]
+    assert len(model.users) == 2
+    # 볼 조항이 정해지지 않은 질문이면 근거가 없다고 한다
+    result = answer_question("휴가는 며칠인가요?", POSTING, CONTRACT, "5~29명")
+    assert result["answer"] is None and result["sources"] == []
+
+
+def test_모델이_답을_찾지_못하면_근거가_없다고_한다():
+    result = answer_question("내년 월급은 얼마나 오르나요?", POSTING, CONTRACT, "30명 이상")
+    assert result == {"answer": None, "sources": [], "warning": None}
+
+
+@pytest.mark.parametrize("size", SIZE_TO_EMPLOYEES)
+def test_회사_규모에_적용되지_않는_법령은_출처로_쓰지_않는다(model, size):
+    model.sentences = [(f"{text}.", [title]) for title, _, text, _ in LAWS]
+    for question in ("해고될 수 있나요?", "연차는 며칠인가요?", "공고와 계약서가 다르면요?", "월급을 안 주면 처벌받나요?"):
+        limits = {title: employees for title, heading, _, employees in LAWS if "적용" not in heading}
+        for title in titles(answer_question(question, POSTING, CONTRACT, size)):
+            assert limits.get(title, 1) <= SIZE_TO_EMPLOYEES[size]
+
+
+def test_적용되지_않는_조항은_이름과_근거를_알린다(model):
+    model.sentences = [("해고는 30일 전에 예고해야 해요.", ["근로기준법 제26조"])]
+    result = answer_question("해고될 수 있나요?", POSTING, CONTRACT, "4명 이하")
+    first, second = result["answer"].split("\n")
+    assert "5명 이상" in first and "제23조제1항" in first and "적용되지 않아요" in first
+    assert second == "해고는 30일 전에 예고해야 해요."
+    assert titles(result) == ["근로기준법 제26조", "근로기준법 제11조제2항"]
+    # 법 전체가 적용되지 않는다고 말하지 않게 적용 범위 조항은 모델에 주지 않는다
+    assert "제11조" not in model.users[0]
+
+
+def test_적용되지_않는_주제에서는_문서에_적힌_것임을_밝힌다(model):
+    model.sentences = [("야근수당을 받을 수 있어요.", ["계2"]), ("계약서에는 월급이 적혀 있어요.", ["계2"])]
+    result = answer_question("야근수당을 받을 수 있나요?", POSTING, CONTRACT, "4명 이하")
+    assert result["answer"].split("\n")[1:] == ["계약서에는 월급이 적혀 있어요."]
+
+
+def test_규모를_모르면_조건을_붙여_알린다():
+    result = answer_question("야근수당을 받을 수 있나요?", POSTING, CONTRACT, "모름")
+    assert "상시 5명 이상인 회사라면" in result["answer"] and result["warning"] == UNKNOWN_SIZE_WARNING
+
+
+@pytest.mark.parametrize("question", [
+    "직원이 3명인데 야근수당을 받을 수 있나요?", "5인 미만 회사인데 야근수당을 받을 수 있나요?",
+])
+def test_질문에_적힌_작은_회사를_알아본다(question):
+    result = answer_question(question, POSTING, CONTRACT, "모름")
+    assert "이 회사에는 적용되지 않아요" in result["answer"]
+
+
+def test_직원_수가_회사_크기가_아니면_작은_회사로_보지_않는다():
+    result = answer_question("직원 4명이 야근하면 수당을 받을 수 있나요?", POSTING, CONTRACT, "모름")
+    assert "회사라면" in result["answer"]
+
+
+def test_다른_주제는_모델이_고른_조항을_알린다(model):
+    model.not_applied = ["근로기준법 제60조제1항"]
+    result = answer_question("쉬는 날은 어떻게 되나요?", POSTING, CONTRACT, "4명 이하")
+    assert "제60조제1항" in result["answer"] and titles(result) == ["근로기준법 제11조제2항"]
+    model.sentences = [("해고는 30일 전에 예고해야 해요.", ["근로기준법 제26조"])]
+    result = answer_question("쉬는 날은 어떻게 되나요?", POSTING, CONTRACT, "4명 이하")
+    assert result["answer"] == "해고는 30일 전에 예고해야 해요."
+
+
+def test_문서에_적힌_내용만_답했으면_볼_조항을_덧붙인다(model):
+    model.sentences = [("계약서에는 월급이 2,200,000원으로 적혀 있어요.", ["계2"])]
+    result = answer_question("공고와 계약서가 다르면요?", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"].endswith(SEE_MORE) and titles(result) == ["채용절차법 제4조제3항", "근로계약서"]
+
+
+def test_금액은_모델을_부르지_않고_코드로_계산한다(model):
+    result = answer_question("시급 12,000원인데 연장근로를 2시간 하면 얼마를 받나요?", "", "", "5~29명")
+    assert "36,000원 이상" in result["answer"] and "근로기준법 제56조제1항" in titles(result)
+    small = answer_question("직원 3명인데 시급 12,000원으로 연장근로를 2시간 하면 얼마를 받나요?", "", "", "모름")
+    assert "24,000원을" in small["answer"] and "근로기준법 제56조제1항" not in titles(small)
+    assert model.users == []
+
+
+def test_벌칙은_풀어_쓰지_않고_원문을_보게_한다(model):
+    model.sentences = [("3년 이하의 징역이에요.", ["근로기준법 제107조제1항"])]
+    result = answer_question("월급을 안 주면 처벌받나요?", POSTING, CONTRACT, "5~29명")
+    assert result["answer"] == f"{SEE_SOURCES}\n{SEE_PENALTY}"
+    assert titles(result) == ["근로기준법 제43조제1항", "근로기준법 제107조제1항"]
+    model.sentences = [("계약서에는 월급이 2,200,000원으로 적혀 있어요.", ["계2"])]
+    assert answer_question("월급이 틀리면 처벌받나요?", POSTING, CONTRACT, "5~29명")["answer"].endswith(NO_PENALTY)
+
+
+def test_법에_맞는지는_판단하지_않는다고_알린다(model):
+    model.sentences = [("계약서에는 월급이 2,200,000원으로 적혀 있어요.", ["계2"])]
+    result = answer_question("월급이 이래도 괜찮은가요?", POSTING, CONTRACT, "5~29명")
+    assert result["answer"].endswith(NO_VERDICT)
+
+
+def test_개인정보는_가려서_보내고_문서는_로그에_남기지_않는다(model, caplog):
+    caplog.set_level(logging.DEBUG)
+    answer_question("제 번호 010-9876-5432로 연락 오나요? a.b@c.test", POSTING, CONTRACT + "\n901010-1234567", "모름")
+    sent = model.users[0]
+    assert not any(secret in sent for secret in ("010-1234-5678", "010-9876-5432", "a.b@c.test", "901010-1234567"))
+    assert "달빛 빵집" in sent and "달빛 빵집" not in caplog.text
+
+
+def test_동시에_물어도_벡터_DB를_열_수_있다():
+    with ThreadPoolExecutor(8) as pool:
+        results = pool.map(lambda _: answer_question("퇴직금은 어떻게 계산하나요?", "", "", "모름"), range(8))
+    assert all("근로자퇴직급여 보장법 제8조제1항" in titles(result) for result in results)
+
+
+def test_월급의_비율과_최저임금의_비율을_섞지_않는다():
+    law = ask.Law("가상법 제2조", None, "최저임금액에서 100분의 10을 뺀 금액으로 한다", 1, "law", None, None)
+    lines = {"계1": "수습기간의 임금: 월급의 90%"}
+    for text, refs, expected in (
+        ("수습기간에는 월급의 90%를 줘도 돼요.", ["1"], False),
+        ("계약서의 임금 90%는 최저임금보다 적어도 돼요.", ["계1"], False),
+        ("수습기간에는 최저임금의 90%를 적용할 수 있어요.", ["1"], True),
+        ("계약서에는 수습기간에 월급의 90%를 준다고 적혀 있어요.", ["계1"], True),
+    ):
+        sentence = ask._Sentence(text=text, refs=refs)
+        assert ask._is_supported(sentence, "", {"1": law}, lines, False) is expected
+
+
+def test_법원에_청구하는_일을_바로_받는_것처럼_말하지_않는다():
+    law = ask.Law("가상법 제1조", None, "다음 각 호의 경우 법원에 3배 이내를 청구할 수 있다", 1, "law", None, None)
+    for text, expected in (("3배 이내를 청구할 수 있어요.", False), ("법원에 3배 이내를 청구할 수 있어요.", True)):
+        sentence = ask._Sentence(text=text, refs=["1"])
+        assert ask._is_supported(sentence, "", {"1": law}, {}, False) is expected
+
+
+def test_모델_오류는_서버가_안내하도록_그대로_낸다(monkeypatch):
+    def fail(*args, **kwargs):
+        raise ModelConnectionError("연결 실패")
+
+    monkeypatch.setattr(llm, "ask_json", fail)
+    with pytest.raises(ModelConnectionError):
+        answer_question("해고될 수 있나요?", POSTING, CONTRACT, "30명 이상")
+
+
+def test_없는_규모는_오류이고_받은_값을_보여_주지_않는다():
+    with pytest.raises(ValueError) as error:
+        answer_question("연차는요?", POSTING, CONTRACT, "비밀 문서")
+    assert "비밀 문서" not in str(error.value)
+
+
+def test_늘_함께_보는_조항은_적용_규모를_알고_있다():
+    for _, names in ask.ALWAYS_READ:
+        for name in names:
+            law_name, article, paragraph = ask.re.fullmatch(
+                r"(.+) (제\d+조(?:의\d+)?)(?:제(\d+)항)?", name
+            ).groups()
+            assert ask.find_scope(law_name, article, paragraph and int(paragraph)).min_employees or "시행령" in name
