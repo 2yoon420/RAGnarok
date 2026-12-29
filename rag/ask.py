@@ -56,6 +56,12 @@ _MEAL_IN_MINIMUM = re.compile(
 MEAL_ANSWER = """매달 돈으로 주는 식대와 교통비는 2024년부터 모두 최저임금 계산에 들어가요.
 식사처럼 돈이 아닌 것으로 주는 것은 들어가지 않아요."""
 
+# 짧게 일하는지 묻는 말. 짧게 일하면 보험이 적용되는 기준이 다르다.
+_SHORT_HOURS = r"(짧|시간|아르바이트|알바|파트 ?타임|주말|단기)"
+# 보험 하나에 드는지 묻는 말. "건강보험은 꼭 들어야 하나요?"는 맞는 조항이 1위여도 재정렬 점수가 기준보다 낮아 버려진다.
+# 급여나 보험료 금액을 묻는 말에는 가입 조항이 답이 되지 않는다.
+_JOINS = r"^(?!.*(적[혀힌]|급여|휴[가직]|다[쳐쳤친]|얼마|몇)).*{}.*(들|드나|드는|가입|꼭|의무|필수|내야|내나|안 ?내|빼|빠지|제외|해 ?[주줘준])"
+
 # 노동절은 회사 규모와 관계없이 유급휴일이다. 5명 이상에만 적용되는 공휴일 조항과 따로 정해져 있다.
 LABOR_DAY_LAW = "노동절 제정에 관한 법률"
 _LABOR_DAY = re.compile(r"노동절|근로자의 ?날|메이 ?데이|5 ?월 ?1 ?일")
@@ -98,8 +104,13 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"(4|사)대 ?보험",
         ("국민연금법 제8조제1항", "국민건강보험법 제6조제2항", "고용보험법 제8조제1항", "산업재해보상보험법 제6조"),
     ),
+    (_JOINS.format("국민 ?연금"), ("국민연금법 제8조제1항",)),
+    (_JOINS.format("건강 ?보험"), ("국민건강보험법 제6조제2항",)),
+    (_JOINS.format("고용 ?보험"), ("고용보험법 제8조제1항",)),
+    (_JOINS.format("산재 ?보험"), ("산업재해보상보험법 제6조",)),
     (r"퇴직금", tuple(f"{RETIREMENT} 제{n}조제1항" for n in (4, 8, 9))),
     (r"연차", (f"{LABOR} 제60조제1항", f"{LABOR} 제60조제2항")),
+    (r"^(?!.*(노조|노동조합|근로자 ?대표)).*투표", (f"{LABOR} 제10조",)),
     (
         r"연차.*(안 ?쓴|못 ?쓴|안 ?쓰|못 ?쓰(?!게)|남은|남았|남으|미사용|없어|사라|소멸|돈|수당|보상)|(안 ?쓴|못 ?쓴|남은|미사용).*연차",
         (f"{LABOR} 제60조제7항", f"{LABOR} 제61조제1항", f"{LABOR} 제61조제2항"),
@@ -154,8 +165,11 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
         tuple(f"{EQUALITY} 제18조의2제{n}항" for n in (1, 3, 4)),
     ),
     (r"휴게 ?시간|쉬는 ?시간", (f"{LABOR} 제54조제1항",)),
+    # 짧게 일하면 빠지는 기준은 법이 아니라 시행령에 있다
+    (rf"^(?!.*적[혀힌])(?=.*(국민 ?연금|(4|사)대 ?보험)).*{_SHORT_HOURS}", ("국민연금법 제8조제1항", "국민연금법 시행령 제2조")),
+    (rf"^(?!.*적[혀힌])(?=.*(건강 ?보험|(4|사)대 ?보험)).*{_SHORT_HOURS}", ("국민건강보험법 제6조제2항", "국민건강보험법 시행령 제9조")),
     (  # 짧게 일해도 적용되는 예외가 시행령의 다른 항에 있다
-        r"^(?=.*고용 ?보험).*(짧|시간|아르바이트|알바|파트 ?타임|주말|단기)",
+        rf"^(?!.*적[혀힌])(?=.*(고용 ?보험|(4|사)대 ?보험)).*{_SHORT_HOURS}",
         ("고용보험법 제10조제1항", "고용보험법 시행령 제3조제1항", "고용보험법 시행령 제3조제2항"),
     ),
     (  # 무엇을 어겼는지 말하지 않고 벌칙만 물었을 때
@@ -188,11 +202,40 @@ _DISMISSAL = re.compile(r"해고|(잘|짤)(리|릴|려|렸|린)|부당|구제|�
 # 임산부는 두 경우를 함께 이르는 말이고 경우마다 조건이 다르다. 질문 뒤에 붙여 모델에만 준다.
 _EXPECTING = re.compile(r"임신|산후|출산|18세|청소년|고등학생|미성년")
 SPLIT_EXPECTING = "임산부는 임신 중인 근로자와 산후 1년이 지나지 않은 근로자를 함께 이르는 말이다. text에 '임산부'라고 쓰지 말고 '임신 중이면 ~', '산후 1년이 지나지 않았으면 ~'으로 나누어 따로 답한다."
+# 4대보험에 드는 기준을 묻는 말. 공고나 계약서에 적힌 내용을 물으면 문서대로 답하므로 뺀다.
+_NOT_ABOUT_DOCUMENT = r"^(?!.*(공고|계약서|적혀|적힌|쓰여|써 ?있)).*"
+_FOUR_INSURANCES = re.compile(_NOT_ABOUT_DOCUMENT + r"(4|사)대 ?보험")
+_LIMITED_INSURANCE = re.compile(_NOT_ABOUT_DOCUMENT + r"(국민 ?연금|건강 ?보험|고용 ?보험|(4|사)대 ?보험)")
+INSURANCES = {
+    "국민연금": r"국민 ?연금",
+    "건강보험": r"건강 ?보험",
+    "고용보험": r"고용 ?보험",
+    "산재보험": r"산재|산업재해보상보험",
+}
+EACH_INSURANCE = "4대보험은 국민연금, 건강보험, 고용보험, 산재보험이다. 네 문장에 하나씩 나누어 보험 이름을 적는다. 누가 가입하거나 적용되는지 먼저 쓰고, 제외되는 조건은 그 뒤에 이어 쓴다. 제외되는 조건이 없다거나 적혀 있지 않다는 말은 붙이지 않는다. 시간 기준은 자료에 적힌 숫자로 쓴다. 기준과 예외는 보험마다 다르므로 서로 옮겨 쓰지 않는다."
+# 짧은 근로시간, 공무원, 농업의 예외. 4대보험을 두루 물었을 때 주면 이 예외만 쓰다가 고용보험의 문장이 통째로 빠진다.
+INSURANCE_EXCEPTIONS = ("고용보험법 제10조", "고용보험법 시행령 제3조")
+# 일하는 시간을 말하지 않은 질문에 더한다. 넣지 않으면 드문 직업의 예외만 늘어놓는다.
+COMMON_CASE = "공무원이나 농업처럼 특별한 직업의 예외와, 일하는 시간이 짧은 사람의 기준은 묻지 않았으므로 쓰지 않는다."
+# 짧게 일하는 사람이 물었을 때만 더한다. 모델은 "제외돼요"에서 문장을 끝내고 예외를 자주 빠뜨린다.
+# 보험 하나만 물었을 때 더한다. 넣지 않으면 드문 직업의 예외를 늘어놓고, COMMON_CASE를 주면 "의무예요"라고만 답한다.
+ONE_INSURANCE = "누가 가입 대상인지 자료에 적힌 조건과 함께 먼저 쓴다. 자료에 고용 기간이나 나이에 따라 제외되거나 가입하지 않을 수 있는 사람이 있으면 다음 문장에 이어 쓴다. 공무원, 군인, 농업처럼 특별한 직업의 예외는 묻지 않았으므로 쓰지 않는다."
+ONE_INSURANCE_IN_DOCUMENT = "공고나 계약서에 보험에 관한 줄이 있으면, 마지막에 '계약서에는 ~라고 적혀 있어요'처럼 그 줄의 내용을 한 문장으로 옮긴다. 그 보험이 적혀 있지 않다는 말은 쓰지 않는다."
+_ONE_INSURANCE = re.compile("|".join(_NOT_ABOUT_DOCUMENT[:-2] + _JOINS.format(name)[1:] for name in ("국민 ?연금", "건강 ?보험", "고용 ?보험", "산재 ?보험")))
+# "제외돼요"로 끝나고 누가 가입하는지는 말하지 않은 문장
+_ONLY_LEFT_OUT = re.compile(r"^(?!.*(모든|가입자가 ?(되(?!지)|돼|됩)|가입해야)).*(제외|않|없|면제)\S*( 수 있\S*)?$")
+# 짧게 일해도 고용보험이 적용되는 예외. 시간을 묻지 않았을 때 주면 3개월이 지나야 드는 것처럼 답한다.
+SHORT_HOURS_LAW = "고용보험법 시행령 제3조제2항"
+_SPECIAL_JOB = re.compile(r"공무원|군인|교사|교직원|우체국|농|어업|어부|임업|가사|외국인")
+SHORT_HOURS_EXCEPTION = "일하는 시간에 따라 다르다. 국민연금, 건강보험, 고용보험의 문장에는 1개월에 60시간 이상 일하면 원칙적으로 가입하고 그보다 짧으면 제외된다는 기준을 함께 쓴다. 국민연금과 고용보험은 '하지만'으로 이어 예외도 같은 문장에 쓴다. 국민연금의 예외는 3개월 이상 일하면서 회사의 동의를 받아 가입을 희망하는 때이고, 고용보험의 예외는 3개월 이상 계속 일하는 때다. 건강보험은 기준만 쓴다. 한 달에 몇 시간인지 계산하거나 '60시간 미만이므로'처럼 결론짓지 않고 '60시간 미만이면'처럼 기준으로 쓴다. 묻지 않은 보험은 쓰지 않는다."
+INSURANCE_IN_DOCUMENT = "공고나 계약서에 보험에 관한 줄이 있으면, 네 문장 뒤에 '계약서에는 ~라고 적혀 있어요'처럼 그 내용을 한 문장 더 쓴다."
+RETRY_INSURANCE = "\n\n앞의 답에서 {}에 관한 문장은 쓸 수 없었다. 이 보험만 자료에 적힌 내용으로 한 문장씩 다시 쓴다."
 # 탄력적 근로시간제의 정산만 정한 조항. 다른 질문에 주면 모델이 모든 초과근로의 기준으로 잘못 쓴다.
 AVERAGED_HOURS_LAW = f"{LABOR} 제51조의3"
 _AVERAGED_HOURS = re.compile(r"탄력|단위 ?기간|유연 ?근[로무]")
 # 모델이 자주 빠뜨리거나 섞는 조건. 조문 뒤에 붙여 모델에만 주고, 화면의 출처와 근거 확인에는 쓰지 않는다.
 READ_WITH_CARE = {
+    f"{LABOR} 제10조": "두 가지를 모두 쓴다. 청구하면 사용자가 거부하지 못한다는 것과, 투표하는 데 지장이 없으면 회사가 청구한 시간을 변경할 수 있다는 것이다. '지장'은 회사 업무가 아니라 투표하는 데 생기는 지장이다.",
     f"{LABOR} 제61조제1항": "보상할 의무가 없는 것은 사용자가 1호와 2호의 조치를 모두 한 때뿐이다. 이 조건 없이 보상할 의무가 없다고 쓰지 않는다.",
     f"{LABOR} 제94조제1항": "불리하게 바꿀 때는 근로자 과반수의 노동조합이 있으면 그 노동조합의 동의를, 없으면 근로자 과반수의 동의를 받아야 한다. 의견만 듣는 것은 불리하지 않게 바꿀 때다.",
     f"{LABOR} 제55조제2항": "공휴일은 회사가 유급휴일로 보장해야 하는 날이다. '공휴일이므로 쉰다'고 이어 쓰지 말고 '유급휴일로 보장해야 한다'고 쓴다.",
@@ -208,6 +251,8 @@ READ_WITH_CARE = {
     f"{LABOR} 제74조제4항": "회사가 유급으로 해야 하는 기간만 정한다. 나머지 기간이 무급인지는 이 조문에 없고 고용보험의 급여가 따로 있으므로 '무급'이라고 쓰지 않는다.",
     f"{LABOR} 제54조제1항": "휴게시간을 주지 않아도 되는 것은 근로시간이 4시간이고 근로자가 명시적으로 요청했을 때뿐이다. 두 조건을 한 문장에 함께 쓴다.",
     "고용보험법 시행령 제3조제1항": "이 시간보다 짧게 일해도 3개월 이상 계속 일하거나 일용근로자이면 적용된다(제2항). 이 예외를 반드시 함께 쓴다.",
+    "국민연금법 시행령 제2조": "1개월 소정근로시간이 60시간 미만이면 원칙적으로 사업장가입자에서 제외된다(제4호). 3개월 이상 계속 일하더라도 회사의 동의를 받아 가입을 희망해야 포함된다. 기준과 이 예외를 한 문장에 함께 쓴다. 근로일수 8일 기준은 일용근로자에게만 쓰는 것이므로(제1호) 일용직을 물을 때만 쓴다.",
+    "국민건강보험법 시행령 제9조": "1개월 소정근로시간이 60시간 미만이면 직장가입자에서 제외된다(제1호). 이 기준을 함께 쓴다.",
     f"{LABOR} 제43조제1항": "'직접'은 일한 사람 본인에게 준다는 뜻이다. 받은 뒤에 어떻게 쓰는지는 이 조문에 없으므로 쓰지 않는다.",
     f"{LABOR} 제43조의8제1항": "법원에 청구하는 일이고 누구나 할 수 있는 것이 아니다. 세 경우 중 하나에 해당해야 한다는 조건과 '법원'을 한 문장에 함께 쓴다.",
     f"{FIXED_TERM} 제8조제1항": "같거나 비슷한 일을 하는 정규직과 비교해 합리적인 이유 없이 불리하게 대우하는 것이 차별이다. 똑같이 받아야 한다고 쓰지 않는다.",
@@ -240,7 +285,7 @@ _PENALTY_LAW = re.compile(r"벌칙|과태료")
 
 # 이 서비스는 법을 어겼는지 판정하지 않고, 형량은 모델이 자주 틀린다. 이런 문장은 보내지 않는다.
 _VERDICT = re.compile(
-    r"합법|적법|위배|위반|무효|유효|효력이 없|부합|충족(?!하면|한 경우|할 때)|맞지 않|문제(가|는)? ?(없|있|되|돼|될)|괜찮|(바꾼|어긴) 것|해당(해|합|돼|됩|되지)"
+    r"합법|적법|위배|위반|무효|유효|효력이 없|부합|충족(?!하면|한 경우|할 때)|맞지 않|문제(가|는)? ?(없|있|되|돼|될)|괜찮|(바꾼|어긴) 것|해당(해|합|돼|됩|되지(?! ?않으면))"
     r"|법(에서|에서는|적으로|으로|이)? ?(허용|정당|가능)|기준에 (맞|따라 설정)|의미(예요|입니다|해요|합니다)"
     r"|허용(되|돼|된|될|됩)|적용될 수 없|기준보다|최저임금(액)?보다.{0,12}(낮|적)게.{0,8}수 없"
     r"|근로계약이 아니|기준과.{0,25}(일치|다르|달라|어긋)|최저임금.{0,25}이하로.{0,6}(해야|줘야)"
@@ -269,6 +314,10 @@ _RIGHT_FROM_POSTING = re.compile(r"(공고|광고).{0,60}((요구|청구|주장)
 _CLAIM_PERIOD = re.compile(r"\d+ ?년 ?(이내|안|내|동안|간|까지)(에|에만|만)? ?청구")
 # (조항, 이렇게 말하려면, 함께 있어야 하는 말). 조건을 빼면 누구에게나 맞는 것처럼 읽혀 틀린다.
 _NEEDS_CONDITION = (
+    # 투표하는 데 지장이 없으면 회사가 시간을 바꿀 수 있다. 모델이 "업무에 지장"이라고 바꿔 쓰거나 거꾸로 말한다.
+    ((f"{LABOR} 제10조",), re.compile(r"(업무|회사|영업|근무|사업)((?!투표|선거|권리|행사|직무).){0,10}지장"), re.compile(r"(?!)")),
+    ((f"{LABOR} 제10조",), re.compile(r"(변경|조정|바꿀|바꾸|옮길|옮기)\S* ?수 있"), re.compile(r"지장(이|을|은)? ?(없|주지 않|되지 않)")),
+    ((f"{LABOR} 제10조",), re.compile(r"지장이 (없[^,변조바옮]{0,12}거부|있.{0,25}거부\S* ?수 있)"), re.compile(r"(?!)")),
     (
         (f"{LABOR} 제60조제7항", f"{LABOR} 제61조"),
         re.compile(r"의무(가|는|도)? ?없|(보상|수당|돈)\S* ?(\S+ )?(않|못|없)"),
@@ -302,6 +351,19 @@ _NEEDS_CONDITION = (
     # 갱신해야 하는지, 안 해도 되는지는 이 조문에 없다.
     ((f"{FIXED_TERM} 제4조",), re.compile(r"갱신|재계약|연장하|재량|(종료|끝낼) ?(할 )?수 있|의무(가|는|도)? ?없"), re.compile(r"반복|총 ?기간|통틀|합쳐|합한")),
     ((f"{LABOR} 제74조제5항",), re.compile(r"(임산부|산후|출산).*(시간 ?외|연장 ?근로|야근)"), re.compile(r"임신")),
+    # 4명 이하여서 고용보험에서 빠지는 것은 법인이 아닌 농업, 임업, 어업의 사업뿐이다.
+    (("고용보험법",), re.compile(r"(4|네) ?(명|인) ?(이하|까지)|(5|다섯) ?(명|인) ?미만"), re.compile(r"농.*(법인|개인)|(법인|개인).*농")),
+    # 계약서에 꼭 적어야 하는 것으로 정한 조건에 사회보험은 없다.
+    ((f"{LABOR} 제17조",), re.compile(r"보험|국민연금"), re.compile(r"(?!)")),
+    (("고용보험법",), re.compile(r"신청(하면|할 경우|해서|하는 경우)"), re.compile(r"농")),
+    (("산업재해보상보험법",), re.compile(r"(4|네) ?(명|인) ?(이하|까지)|(5|다섯) ?(명|인) ?미만"), re.compile(r"농|임업|어업|수렵")),
+    # 3개월 이상 일하면 바로 적용되는 것은 고용보험이다. 국민연금은 회사의 동의와 본인의 희망이 필요하고, 건강보험에는 없다.
+    (("국민연금법 시행령 제2조",), re.compile(r"60 ?시간 ?(미만|보다|이 ?안|에 못)|3 ?개월"), re.compile(r"동의|희망|원칙|소득")),
+    (("국민연금법 시행령 제2조",), re.compile(r"3 ?개월"), re.compile(r"동의|희망|강사")),
+    # 18세 미만 근로자는 본인이 원하지 않을 때만 빠진다.
+    (("국민연금법",), re.compile(r"18 ?세 ?미만.*(아니|아닙|없|제외)"), re.compile(r"원하|원치|희망")),
+    (("국민연금법 시행령 제2조",), re.compile(r"8 ?일"), re.compile(r"일용")),
+    (("국민건강보험법",), re.compile(r"3 ?개월|예외[는도가]? ?(동일|같)"), re.compile(r"고용 ?보험|국민 ?연금")),
     ((f"{LABOR} 제37조제1항",), re.compile(r"14 ?일"), re.compile(r"퇴직|퇴사|그만두|사망")),
     ((f"{EQUALITY} 제19조의4제1항",), re.compile(r"[12] ?주|주 단위"), re.compile(r"별도|별개|따로|다른 제도|짧은|단기|포함(되|하)지 않|1년에 ?(1 ?회|한 ?번)")),
     # 방학이나 휴교는 1주나 2주만 쓰는 짧은 육아휴직의 사유다. 보통의 육아휴직에는 필요하지 않다.
@@ -319,8 +381,13 @@ _NEEDS_CONDITION = (
 )
 # 짧게 일해서 고용보험에서 빠진다는 말과, 그래도 적용되는 예외(시행령 제3조제2항). 두 문장으로 나누어 써도 된다.
 _INSURANCE_LAWS = ("고용보험법 제10조제1항", "고용보험법 시행령 제3조제1항")
-_LEFT_OUT_OF_INSURANCE = re.compile(r"^(?=.*(시간|짧)).*(제외|대상이 아니|않|못|안 (들|가입))")
+_LEFT_OUT_OF_INSURANCE = re.compile(r"^(?=.*(시간|짧)).*(제외|대상이 아니|않|못|안 (들|가입)|때만|경우에만)")
 _INSURANCE_EXCEPTION = re.compile(r"(3 ?개월|석 ?달|세 ?달) ?이상")
+# 국민연금과 건강보험은 1개월에 60시간보다 짧게 일하면 빠진다. 짧게 일하는 사람에게 이 기준 없이 가입한다고 하면 틀린다.
+_HOURS_LIMITED = ("국민연금", "건강보험")
+# 보험법은 적용되는 사업과 사람을 정한 법이다. "모든 사업에 적용되므로 가입해야 한다"는 새 결론이 아니다.
+_INSURANCE_NAMES = ("국민연금법", "국민건강보험법", "고용보험법", "산업재해보상보험법")
+_COVERED_SO = re.compile(r"(적용되|대상이|제외되|가입자가 되)므로")
 # 동의를 받으면 12시간을 넘겨도 된다는 말. 제6조제1항은 동의를 받아도 12시간까지만 정한다.
 _CONSENT_OVER_LIMIT = re.compile(r"12 ?시간(을|를)? ?(초과|넘)[^,]{0,25}(려면|경우|때)[^,]{0,20}동의")
 # 취업규칙을 불리하게 바꿀 때 필요한 것은 의견이 아니라 동의다. 모델은 노동조합이 없으면 의견만 들으면 된다고 섞는다.
@@ -329,6 +396,7 @@ _OPINION_ONLY = re.compile(r"동의.{0,40}없.{0,40}의견|^(?!.*불리.*동의)
 _ABSENCE = re.compile(
     r"(내용|규정|제한|조항|조건|언급|명시|항목|기준|요소|사유)(이|가|은|는|도|된 것은|된 바)? ?(별도로 |따로 |전혀 )?"
     r"(없(?!으면|을 ?(경우|때)|는 ?(경우|한))|적혀 있지 않|확인되지 않|나와 있지 않|(되어|돼) 있지 않)|(되어|돼|적혀|들어) 있지 않|(명시|규정|언급|의무화)하고 있지 않|(금지|제한)(하지|하고 있지|되지) 않"
+    r"|자료(에|에는|에서) ?(\S+ )?(없|명시되|명시돼)"
 )
 
 _SYSTEM = f"""근로계약서에 서명하기 전인 사람의 질문에 쉬운 말로 답한다. {DOCUMENT_RULE}
@@ -438,6 +506,10 @@ def _collect_laws(
         left_out += DISMISSAL_LAWS
     if not _AVERAGED_HOURS.search(question):
         left_out += (AVERAGED_HOURS_LAW,)
+    if _FOUR_INSURANCES.search(question) and not re.search(_SHORT_HOURS, question):
+        left_out += INSURANCE_EXCEPTIONS
+    if not re.search(_SHORT_HOURS + r"|개월|일용", question):
+        left_out += (SHORT_HOURS_LAW,)
     laws = [law for law in laws if not law.title.startswith(left_out)]
     must_tell = [law for law in always if law.min_employees > employees]
     if must_tell:
@@ -506,7 +578,10 @@ def _is_supported(
     judged = text
     if any(laws[ref].title in holidays for ref in sentence.refs if ref in laws):
         judged = re.sub(r"(공휴일|유급휴일)에 해당", r"\1", text)
-    if _VERDICT.search(judged) or any(rule.search(text) for rule in (_CONCLUSION, _ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT, _RIGHT_FROM_POSTING, _CONSENT_OVER_LIMIT)):
+    concluded = text
+    if all(ref in laws and laws[ref].title.startswith(_INSURANCE_NAMES) for ref in sentence.refs):
+        concluded = _COVERED_SO.sub("", text)
+    if _VERDICT.search(judged) or _CONCLUSION.search(concluded) or any(rule.search(text) for rule in (_ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT, _RIGHT_FROM_POSTING, _CONSENT_OVER_LIMIT)):
         return False
     cited = [laws[ref] for ref in sentence.refs if ref in laws]
     quoted = " ".join(lines[ref] for ref in sentence.refs if ref in lines)
@@ -524,7 +599,8 @@ def _is_supported(
     # 모델이 가끔 한자를 섞는다. "비상(非常)한 경우"처럼 조문에 있는 한자는 괜찮다.
     if not set(re.findall(r"[\u4e00-\u9fff]", text)) <= set(source):
         return False
-    if any(word in text and word not in source for word in _ONLY_IF_CITED):
+    # "당연히 사업장가입자가 된다"는 자동으로 가입된다는 말이다.
+    if any(word in text and word not in source and not (word == "자동" and "당연히" in source) for word in _ONLY_IF_CITED):
         return False
     # 연장근로나 야간근로에 필요한 것은 근로자의 동의나 합의다. 모델이 가끔 사용자의 동의라고 바꿔 쓴다.
     if re.search(r"(사용자|회사|사업주)의 동의", text) and not re.search(r"(사용자|사업주)의 동의", source):
@@ -572,7 +648,17 @@ def _is_supported(
 
 
 def _misses_exception(sentence: _Sentence, sentences: list[_Sentence], question: str, laws: dict[str, Law], *rest) -> bool:
-    """짧게 일하면 고용보험에서 빠진다고만 하고, 3개월 이상 일하면 적용된다는 예외를 어디에도 쓰지 않았는가."""
+    """짧게 일할 때의 기준을 빠뜨렸는가. 한 문장에 없어도 다른 문장에 있으면 괜찮다.
+
+    고용보험은 빠진다고만 하고 3개월 이상 일하면 적용된다는 예외를, 국민연금과 건강보험은 60시간 기준을 말하지 않은 때다.
+    """
+    if any(ref in laws for ref in sentence.refs) and re.search(_SHORT_HOURS, question):
+        for name in _HOURS_LIMITED:
+            if name in sentence.text and not any(
+                name in other.text and "60시간" in other.text.replace(" ", "") and _is_supported(other, question, laws, *rest)
+                for other in sentences
+            ):
+                return True
     cited = [laws[ref].title for ref in sentence.refs if ref in laws]
     if not any(title.startswith(_INSURANCE_LAWS) for title in cited) or not _LEFT_OUT_OF_INSURANCE.search(sentence.text):
         return False
@@ -593,6 +679,21 @@ def _keep_supported(sentences: list[_Sentence], *known) -> list[_Sentence]:
         kept.append(sentence)
         dropped = False
     return kept
+
+
+def _insurance_order(sentence: _Sentence) -> int:
+    """보험을 말하는 순서. 여러 보험을 묶은 문장은 앞에, 문서에 적힌 내용은 맨 뒤에 둔다."""
+    if not any(ref.isdigit() for ref in sentence.refs):
+        return len(INSURANCES)
+    return next((n for n, words in enumerate(INSURANCES.values()) if re.search(words, sentence.text)), -1)
+
+
+def _missing_insurances(question: str, sentences: list[_Sentence]) -> list[str]:
+    """4대보험을 물었을 때 법령으로 답하지 않은 보험. 다른 질문이면 빈 목록."""
+    if not _FOUR_INSURANCES.search(question):
+        return []
+    text = " ".join(sentence.text for sentence in sentences if any(ref.isdigit() for ref in sentence.refs))
+    return [name for name, words in INSURANCES.items() if not re.search(words, text)]
 
 
 def _name_documents(sentences: list[_Sentence], documents: dict[str, dict[str, str]]) -> None:
@@ -651,7 +752,20 @@ def _write_answer(
     )
     if "임산부" in question and not _EXPECTING.search(question):
         user += f"\n\n{SPLIT_EXPECTING}"
-    retry = ""
+    if _FOUR_INSURANCES.search(question):
+        user += f"\n\n{EACH_INSURANCE}"
+        if "보험" in posting + contract:
+            user += f"\n\n{INSURANCE_IN_DOCUMENT}"
+    if _LIMITED_INSURANCE.search(question) and re.search(_SHORT_HOURS, question):
+        user += f"\n\n{SHORT_HOURS_EXCEPTION}"
+    elif _FOUR_INSURANCES.search(question):
+        user += f"\n\n{COMMON_CASE}"
+    elif _ONE_INSURANCE.search(question):
+        if _LIMITED_INSURANCE.search(question) and not _SPECIAL_JOB.search(question):
+            user += f"\n\n{ONE_INSURANCE}"
+        if re.search(r"보험|연금", posting + contract):
+            user += f"\n\n{ONE_INSURANCE_IN_DOCUMENT}"
+    retry, saved, missing = "", [], []
     for _ in range(2):
         reply = llm.ask_json("LLM", _SYSTEM, user + retry, _Reply, think=True)
         for sentence in reply.sentences:
@@ -659,7 +773,7 @@ def _write_answer(
             sentence.text = re.sub(r"(공고|계약서)의에", r"\1에", sentence.text)  # "계약서의 [계e]에"에서 이름표를 뺀 자리
             # "네"는 그래도 된다는 판단으로 읽힌다. 뒤의 사실만 남긴다.
             sentence.text = re.sub(r"^\s*(네|예|아니요|아니오)[,.]\s*", "", sentence.text)
-            sentence.text = re.sub(r"니다요(?=\.?$)", "니다", sentence.text.strip())
+            sentence.text = re.sub(r"니다( ?해)?요(?=\.?$)", "니다", sentence.text.strip())
             sentence.text = re.sub(r"본다(고 ?해|어|해| ?해)?요?(?=\.?$)", lambda m: "본다고 해요" if m[1] and "고" in m[1] else "봐요", sentence.text)
             # 제19조제1항에 적힌 말이다. 회사가 법을 어겼다는 판정으로 읽히지 않게 이 말만 뺀다.
             sentence.text = re.sub(r"(명시된 )?근로조건 위반(을 (이유|근거)로|으로) (?=손해)", "", sentence.text)
@@ -668,9 +782,22 @@ def _write_answer(
                 sentence.text = re.sub(r"이하로(?=.{0,20}(수 없|안 [돼되된됩]))", "미만으로", sentence.text)
             sentence.refs = [re.sub(r"[\[\]\s]", "", ref) for ref in sentence.refs]
         kept = _keep_supported(reply.sentences, question, numbered, lines, name_document)
-        if kept or (not reply.sentences and any(number in skipped for number in reply.not_applied)):
+        if _ONE_INSURANCE.search(question) and not re.search(_SHORT_HOURS, question):
+            by_law = [s for s in kept if any(ref.isdigit() for ref in s.refs)]
+            # 가입한다는 문장이 빠지고 제외되는 사람만 남으면, 가입하지 않는 보험처럼 읽힌다.
+            if by_law and all(_ONLY_LEFT_OUT.search(s.text.strip()) for s in by_law):
+                kept = []
+        if saved:  # 두 번째에는 빠졌던 보험의 문장만 하나씩 더한다
+            more = [next((s for s in kept if re.search(INSURANCES[name], s.text)), None) for name in missing]
+            kept = saved + [s for n, s in enumerate(more) if s and s not in more[:n]]
+            kept.sort(key=_insurance_order)
+        missing = _missing_insurances(question, kept)
+        if (kept and not missing) or (not reply.sentences and any(number in skipped for number in reply.not_applied)):
             break
-        retry = RETRY if reply.sentences else RETRY_EMPTY
+        if kept:
+            saved, retry = kept, RETRY_INSURANCE.format(", ".join(missing))
+        else:
+            retry = RETRY if reply.sentences else RETRY_EMPTY
     _name_documents(kept, documents)
     refs = list(dict.fromkeys(ref for sentence in kept for ref in sentence.refs))
     quotes = [
@@ -685,7 +812,7 @@ def _write_answer(
         [numbered[ref] for ref in refs if ref in numbered],
         quotes,
         not_applied[:MAX_NOT_APPLIED],
-        len(kept) < len(reply.sentences),
+        bool(missing) or len(kept) < len(reply.sentences),
     )
 
 
