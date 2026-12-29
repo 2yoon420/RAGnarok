@@ -22,6 +22,8 @@
 
 **하지 않는 것:** 위법이나 사기 판정, 법률 자문, 합격 예측, 입력한 문서 저장
 
+**입력한 문서의 처리:** 입력한 공고, 계약서, 자기소개서의 내용은 분석을 위해 공용 API(Furiosa)로 전송됩니다. 우리 서비스는 저장하지 않지만, 공용 API 쪽의 로그 보관 여부는 아직 확인하지 못했습니다. 개발과 시연에는 가상 문서만 씁니다.
+
 ## 동작 방식
 
 ```mermaid
@@ -83,7 +85,7 @@ flowchart LR
 └── uv.lock            설치할 패키지의 정확한 버전
 ```
 
-앞으로 맞춰 갈 대략적인 구조입니다. `app/`, `rag/`, `data/`, `tests/`는 아직 없고, 개발하면서 추가합니다. 파일 이름은 바뀔 수 있습니다.
+앞으로 맞춰 갈 대략적인 구조입니다. `app/`과 `data/`는 아직 없고, 개발하면서 추가합니다. 파일 이름은 바뀔 수 있습니다.
 
 ## 팀원 시작 방법
 
@@ -95,15 +97,21 @@ flowchart LR
    git switch develop
    ```
 
-2. 저장소 루트에 `CLAUDE.local.md`를 만들고 본인 이름과 컴퓨터를 적습니다. 이 파일은 Git에 올라가지 않습니다.
+2. [uv](https://docs.astral.sh/uv/getting-started/installation/)를 설치한 뒤, 저장소 루트에서 패키지를 설치합니다.
+
+   ```bash
+   uv sync
+   ```
+
+3. 저장소 루트에 `CLAUDE.local.md`를 만들고 본인 이름과 컴퓨터를 적습니다. 이 파일은 Git에 올라가지 않습니다.
 
    ```
    나는 [이름]이다. 컴퓨터는 [Mac 또는 Windows]다.
    ```
 
-3. 저장소 루트에서 Claude Code를 켭니다. `CLAUDE.md`와 `CLAUDE.local.md`는 자동으로 읽힙니다.
+4. 저장소 루트에서 Claude Code를 켭니다. `CLAUDE.md`와 `CLAUDE.local.md`는 자동으로 읽힙니다.
 
-4. `.env.example`을 복사해 `.env`를 만들고, 공용 API의 주소와 키를 네 곳에 똑같이 넣습니다. 주소는 `/v1`까지 적습니다.
+5. `.env.example`을 복사해 `.env`를 만들고, 공용 API의 주소와 키를 네 곳에 똑같이 넣습니다. 주소는 `/v1`까지 적습니다.
 
    ```bash
    cp .env.example .env
@@ -119,6 +127,7 @@ API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다.
 |---|---|---|
 | 패키지 설치 | `uv sync` | 저장소를 처음 받았을 때, `develop`을 새로 받을 때마다 |
 | 패키지 추가 | `uv add 패키지이름` | 새 패키지가 필요할 때 |
+| 테스트 | `uv run pytest` | 커밋하기 전. API 키 없이 돌아감 |
 | 서버 실행 | `uv run uvicorn app.main:app --reload` | `app/main.py`가 추가된 뒤 |
 
 - 패키지를 추가하면 `pyproject.toml`과 `uv.lock`을 **함께** 커밋합니다.
@@ -168,7 +177,7 @@ API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다.
    git push -u origin Feat/기능이름
    ```
 
-3. GitHub에서 `develop`으로 PR을 보내고 리뷰를 받습니다.
+3. GitHub에서 `develop`으로 PR을 보냅니다. 리뷰를 권장하지만 필수는 아니며, 급하면 바로 합칠 수 있습니다.
 4. PR을 보낸 사람이 merge하고 GitHub의 브랜치를 지웁니다.
 5. 내 컴퓨터의 브랜치도 지우고 `develop`을 다시 받습니다.
 
@@ -188,4 +197,4 @@ API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다.
 
 ## 출처
 
-`.agent/`의 규칙 파일은 Ryan Carson의 [ai-dev-tasks](https://github.com/snarktank/ai-dev-tasks)(Apache-2.0)를 한국어로 옮기고 이 프로젝트에 맞게 고친 것입니다.
+`.agent/`의 규칙 파일은 Ryan Carson의 [ai-dev-tasks](https://github.com/snarktank/ai-dev-tasks)(Apache-2.0)를 한국어로 옮기고 이 프로젝트에 맞게 고친 것입니다. 라이선스 전문은 [.agent/LICENSE](.agent/LICENSE)에 있습니다.
