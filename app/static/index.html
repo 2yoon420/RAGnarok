@@ -7,6 +7,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts/gowun-batang.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="compare.css">
 </head>
 <body>
 <header class="top">
@@ -51,6 +52,7 @@
               <button type="button" id="company-clear" aria-label="검색어 지우기" hidden><svg class="icon"><use href="#i-close"/></svg></button>
             </div>
             <div id="posting-list"></div>
+            <p class="note" id="posting-note">예시로 넣은 가상 회사예요. 다른 공고는 직접 붙여넣어 주세요.</p>
           </div>
           <textarea id="posting" aria-labelledby="posting-label" aria-describedby="posting-error" placeholder="채용공고 내용을 붙여넣어 주세요"></textarea>
         </div>
@@ -130,15 +132,20 @@
   </section>
   <p class="clear" id="clear-text" hidden></p>
   <p class="notice" id="example-note" hidden></p>
-  <section class="block">
-    <div class="block-head"><h2>문서 원문 비교</h2><div class="legend" id="legend"></div></div>
-    <div class="pair" id="docs"></div>
-  </section>
-  <section class="block" id="check-block"><h2 id="list-title"></h2><div class="rows" id="checks"></div></section>
-  <section class="block" id="other-block">
-    <button type="button" class="fold" id="other-toggle" aria-controls="others"><span id="other-title"></span><svg class="icon down"><use href="#i-down"/></svg></button>
-    <div class="rows" id="others"></div>
-  </section>
+  <!-- 비교 결과(compare.js) -->
+  <div id="compare" class="block">
+    <section class="panel">
+      <h2>비교한 문서</h2>
+      <div id="cmp-kinds"></div>
+      <p class="note" id="cmp-hint" aria-live="polite"></p>
+      <div id="cmp-docs"></div>
+    </section>
+    <div id="cmp-columns">
+      <section><h2 id="cmp-cards-title"></h2><div id="cmp-cards"></div></section>
+      <section><div id="cmp-detail"><h2 id="cmp-grounds-title"></h2><div id="cmp-grounds"></div></div></section>
+    </div>
+    <details class="panel" id="cmp-others"><summary id="cmp-others-title"></summary><ul id="cmp-others-list"></ul></details>
+  </div>
   <p class="note" id="footer"></p>
 </main>
 
@@ -175,6 +182,7 @@
 <script src="config.js"></script>
 <script src="sample.js"></script>
 <script src="api.js"></script>
+<script src="compare.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
