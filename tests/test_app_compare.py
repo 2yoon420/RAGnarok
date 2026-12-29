@@ -161,6 +161,8 @@ def test_문서와_질문을_파일과_로그에_남기지_않는다(monkeypatch
         return real_open(file, mode, *args, **kwargs)
 
     use(monkeypatch, item(posting_quote=secret, contract_quote=secret))
+    source = {"kind": "contract", "title": "근로계약서", "text": secret}
+    monkeypatch.setattr(ai, "answer_question", lambda *args: {"answer": secret, "sources": [source]})
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("builtins.open", spy)
     body = {"posting": secret, "contract": secret, "company_size": "모름", "question": secret}
