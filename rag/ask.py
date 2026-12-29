@@ -58,6 +58,9 @@ MEAL_ANSWER = """매달 돈으로 주는 식대와 교통비는 2024년부터 �
 
 # 짧게 일하는지 묻는 말. 짧게 일하면 보험이 적용되는 기준이 다르다.
 _SHORT_HOURS = r"(짧|시간|아르바이트|알바|파트 ?타임|주말|단기)"
+# 보험 하나에 드는지 묻는 말. "건강보험은 꼭 들어야 하나요?"는 맞는 조항이 1위여도 재정렬 점수가 기준보다 낮아 버려진다.
+# 급여나 보험료 금액을 묻는 말에는 가입 조항이 답이 되지 않는다.
+_JOINS = r"^(?!.*(적[혀힌]|급여|휴[가직]|다[쳐쳤친]|얼마|몇)).*{}.*(들|드나|드는|가입|꼭|의무|필수|내야|내나|안 ?내|빼|빠지|제외|해 ?[주줘준])"
 
 # 노동절은 회사 규모와 관계없이 유급휴일이다. 5명 이상에만 적용되는 공휴일 조항과 따로 정해져 있다.
 LABOR_DAY_LAW = "노동절 제정에 관한 법률"
@@ -101,6 +104,10 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"(4|사)대 ?보험",
         ("국민연금법 제8조제1항", "국민건강보험법 제6조제2항", "고용보험법 제8조제1항", "산업재해보상보험법 제6조"),
     ),
+    (_JOINS.format("국민 ?연금"), ("국민연금법 제8조제1항",)),
+    (_JOINS.format("건강 ?보험"), ("국민건강보험법 제6조제2항",)),
+    (_JOINS.format("고용 ?보험"), ("고용보험법 제8조제1항",)),
+    (_JOINS.format("산재 ?보험"), ("산업재해보상보험법 제6조",)),
     (r"퇴직금", tuple(f"{RETIREMENT} 제{n}조제1항" for n in (4, 8, 9))),
     (r"연차", (f"{LABOR} 제60조제1항", f"{LABOR} 제60조제2항")),
     (r"^(?!.*(노조|노동조합|근로자 ?대표)).*투표", (f"{LABOR} 제10조",)),
@@ -211,6 +218,15 @@ INSURANCE_EXCEPTIONS = ("고용보험법 제10조", "고용보험법 시행령 �
 # 일하는 시간을 말하지 않은 질문에 더한다. 넣지 않으면 드문 직업의 예외만 늘어놓는다.
 COMMON_CASE = "공무원이나 농업처럼 특별한 직업의 예외와, 일하는 시간이 짧은 사람의 기준은 묻지 않았으므로 쓰지 않는다."
 # 짧게 일하는 사람이 물었을 때만 더한다. 모델은 "제외돼요"에서 문장을 끝내고 예외를 자주 빠뜨린다.
+# 보험 하나만 물었을 때 더한다. 넣지 않으면 드문 직업의 예외를 늘어놓고, COMMON_CASE를 주면 "의무예요"라고만 답한다.
+ONE_INSURANCE = "누가 가입 대상인지 자료에 적힌 조건과 함께 먼저 쓴다. 자료에 고용 기간이나 나이에 따라 제외되거나 가입하지 않을 수 있는 사람이 있으면 다음 문장에 이어 쓴다. 공무원, 군인, 농업처럼 특별한 직업의 예외는 묻지 않았으므로 쓰지 않는다."
+ONE_INSURANCE_IN_DOCUMENT = "공고나 계약서에 보험에 관한 줄이 있으면, 마지막에 '계약서에는 ~라고 적혀 있어요'처럼 그 줄의 내용을 한 문장으로 옮긴다. 그 보험이 적혀 있지 않다는 말은 쓰지 않는다."
+_ONE_INSURANCE = re.compile("|".join(_NOT_ABOUT_DOCUMENT[:-2] + _JOINS.format(name)[1:] for name in ("국민 ?연금", "건강 ?보험", "고용 ?보험", "산재 ?보험")))
+# "제외돼요"로 끝나고 누가 가입하는지는 말하지 않은 문장
+_ONLY_LEFT_OUT = re.compile(r"^(?!.*(모든|가입자가 ?(되(?!지)|돼|됩)|가입해야)).*(제외|않|없|면제)\S*( 수 있\S*)?$")
+# 짧게 일해도 고용보험이 적용되는 예외. 시간을 묻지 않았을 때 주면 3개월이 지나야 드는 것처럼 답한다.
+SHORT_HOURS_LAW = "고용보험법 시행령 제3조제2항"
+_SPECIAL_JOB = re.compile(r"공무원|군인|교사|교직원|우체국|농|어업|어부|임업|가사|외국인")
 SHORT_HOURS_EXCEPTION = "일하는 시간에 따라 다르다. 국민연금, 건강보험, 고용보험의 문장에는 1개월에 60시간 이상 일하면 원칙적으로 가입하고 그보다 짧으면 제외된다는 기준을 함께 쓴다. 국민연금과 고용보험은 '하지만'으로 이어 예외도 같은 문장에 쓴다. 국민연금의 예외는 3개월 이상 일하면서 회사의 동의를 받아 가입을 희망하는 때이고, 고용보험의 예외는 3개월 이상 계속 일하는 때다. 건강보험은 기준만 쓴다. 한 달에 몇 시간인지 계산하거나 '60시간 미만이므로'처럼 결론짓지 않고 '60시간 미만이면'처럼 기준으로 쓴다. 묻지 않은 보험은 쓰지 않는다."
 INSURANCE_IN_DOCUMENT = "공고나 계약서에 보험에 관한 줄이 있으면, 네 문장 뒤에 '계약서에는 ~라고 적혀 있어요'처럼 그 내용을 한 문장 더 쓴다."
 RETRY_INSURANCE = "\n\n앞의 답에서 {}에 관한 문장은 쓸 수 없었다. 이 보험만 자료에 적힌 내용으로 한 문장씩 다시 쓴다."
@@ -335,9 +351,17 @@ _NEEDS_CONDITION = (
     # 갱신해야 하는지, 안 해도 되는지는 이 조문에 없다.
     ((f"{FIXED_TERM} 제4조",), re.compile(r"갱신|재계약|연장하|재량|(종료|끝낼) ?(할 )?수 있|의무(가|는|도)? ?없"), re.compile(r"반복|총 ?기간|통틀|합쳐|합한")),
     ((f"{LABOR} 제74조제5항",), re.compile(r"(임산부|산후|출산).*(시간 ?외|연장 ?근로|야근)"), re.compile(r"임신")),
+    # 4명 이하여서 고용보험에서 빠지는 것은 법인이 아닌 농업, 임업, 어업의 사업뿐이다.
+    (("고용보험법",), re.compile(r"(4|네) ?(명|인) ?(이하|까지)|(5|다섯) ?(명|인) ?미만"), re.compile(r"농.*(법인|개인)|(법인|개인).*농")),
+    # 계약서에 꼭 적어야 하는 것으로 정한 조건에 사회보험은 없다.
+    ((f"{LABOR} 제17조",), re.compile(r"보험|국민연금"), re.compile(r"(?!)")),
+    (("고용보험법",), re.compile(r"신청(하면|할 경우|해서|하는 경우)"), re.compile(r"농")),
+    (("산업재해보상보험법",), re.compile(r"(4|네) ?(명|인) ?(이하|까지)|(5|다섯) ?(명|인) ?미만"), re.compile(r"농|임업|어업|수렵")),
     # 3개월 이상 일하면 바로 적용되는 것은 고용보험이다. 국민연금은 회사의 동의와 본인의 희망이 필요하고, 건강보험에는 없다.
     (("국민연금법 시행령 제2조",), re.compile(r"60 ?시간 ?(미만|보다|이 ?안|에 못)|3 ?개월"), re.compile(r"동의|희망|원칙|소득")),
     (("국민연금법 시행령 제2조",), re.compile(r"3 ?개월"), re.compile(r"동의|희망|강사")),
+    # 18세 미만 근로자는 본인이 원하지 않을 때만 빠진다.
+    (("국민연금법",), re.compile(r"18 ?세 ?미만.*(아니|아닙|없|제외)"), re.compile(r"원하|원치|희망")),
     (("국민연금법 시행령 제2조",), re.compile(r"8 ?일"), re.compile(r"일용")),
     (("국민건강보험법",), re.compile(r"3 ?개월|예외[는도가]? ?(동일|같)"), re.compile(r"고용 ?보험|국민 ?연금")),
     ((f"{LABOR} 제37조제1항",), re.compile(r"14 ?일"), re.compile(r"퇴직|퇴사|그만두|사망")),
@@ -357,7 +381,7 @@ _NEEDS_CONDITION = (
 )
 # 짧게 일해서 고용보험에서 빠진다는 말과, 그래도 적용되는 예외(시행령 제3조제2항). 두 문장으로 나누어 써도 된다.
 _INSURANCE_LAWS = ("고용보험법 제10조제1항", "고용보험법 시행령 제3조제1항")
-_LEFT_OUT_OF_INSURANCE = re.compile(r"^(?=.*(시간|짧)).*(제외|대상이 아니|않|못|안 (들|가입))")
+_LEFT_OUT_OF_INSURANCE = re.compile(r"^(?=.*(시간|짧)).*(제외|대상이 아니|않|못|안 (들|가입)|때만|경우에만)")
 _INSURANCE_EXCEPTION = re.compile(r"(3 ?개월|석 ?달|세 ?달) ?이상")
 # 국민연금과 건강보험은 1개월에 60시간보다 짧게 일하면 빠진다. 짧게 일하는 사람에게 이 기준 없이 가입한다고 하면 틀린다.
 _HOURS_LIMITED = ("국민연금", "건강보험")
@@ -484,6 +508,8 @@ def _collect_laws(
         left_out += (AVERAGED_HOURS_LAW,)
     if _FOUR_INSURANCES.search(question) and not re.search(_SHORT_HOURS, question):
         left_out += INSURANCE_EXCEPTIONS
+    if not re.search(_SHORT_HOURS + r"|개월|일용", question):
+        left_out += (SHORT_HOURS_LAW,)
     laws = [law for law in laws if not law.title.startswith(left_out)]
     must_tell = [law for law in always if law.min_employees > employees]
     if must_tell:
@@ -734,6 +760,11 @@ def _write_answer(
         user += f"\n\n{SHORT_HOURS_EXCEPTION}"
     elif _FOUR_INSURANCES.search(question):
         user += f"\n\n{COMMON_CASE}"
+    elif _ONE_INSURANCE.search(question):
+        if _LIMITED_INSURANCE.search(question) and not _SPECIAL_JOB.search(question):
+            user += f"\n\n{ONE_INSURANCE}"
+        if re.search(r"보험|연금", posting + contract):
+            user += f"\n\n{ONE_INSURANCE_IN_DOCUMENT}"
     retry, saved, missing = "", [], []
     for _ in range(2):
         reply = llm.ask_json("LLM", _SYSTEM, user + retry, _Reply, think=True)
@@ -751,6 +782,11 @@ def _write_answer(
                 sentence.text = re.sub(r"이하로(?=.{0,20}(수 없|안 [돼되된됩]))", "미만으로", sentence.text)
             sentence.refs = [re.sub(r"[\[\]\s]", "", ref) for ref in sentence.refs]
         kept = _keep_supported(reply.sentences, question, numbered, lines, name_document)
+        if _ONE_INSURANCE.search(question) and not re.search(_SHORT_HOURS, question):
+            by_law = [s for s in kept if any(ref.isdigit() for ref in s.refs)]
+            # 가입한다는 문장이 빠지고 제외되는 사람만 남으면, 가입하지 않는 보험처럼 읽힌다.
+            if by_law and all(_ONLY_LEFT_OUT.search(s.text.strip()) for s in by_law):
+                kept = []
         if saved:  # 두 번째에는 빠졌던 보험의 문장만 하나씩 더한다
             more = [next((s for s in kept if re.search(INSURANCES[name], s.text)), None) for name in missing]
             kept = saved + [s for n, s in enumerate(more) if s and s not in more[:n]]
