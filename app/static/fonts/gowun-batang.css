@@ -1,0 +1,3 @@
+/* 로고 "서명전야" 네 글자에 필요한 조각만 넣었다. */
+@font-face { font-family: "Gowun Batang"; font-weight: 700; font-display: swap; src: url("./gowun-batang-korean-700-normal-2.woff2") format("woff2"); unicode-range: U+BA85, U+C11C, U+C804; }
+@font-face { font-family: "Gowun Batang"; font-weight: 700; font-display: swap; src: url("./gowun-batang-korean-700-normal-3.woff2") format("woff2"); unicode-range: U+C57C; }

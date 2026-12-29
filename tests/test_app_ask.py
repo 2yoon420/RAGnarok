@@ -1,0 +1,77 @@
+"""POST /api/ask. 질문에 답하는 함수는 아직 없어 예시 응답과 가짜 함수로 시험한다."""
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import ai, service
+from app.main import app
+
+client = TestClient(app)
+CONTRACT = "근로계약서\n식대는 연봉에 포함한다."
+BODY = {"question": "식대는 어떻게 되나요?", "posting": "식대 별도", "contract": CONTRACT, "company_size": "모름"}
+LAW = {"kind": "law", "title": "어떤 법 제1조", "text": "저장된 원문"}
+
+
+def ask(**changes):
+    return client.post("/api/ask", json=BODY | changes)
+
+
+def use(monkeypatch, answer, *sources):
+    monkeypatch.setattr(ai, "answer_question", lambda *args: {"answer": answer, "sources": list(sources)})
+
+
+@pytest.mark.parametrize("question, found, kind", [
+    ("휴일도 적어야 하나요?", True, "law"),
+    ("계약서에 식대가 있나요?", True, "contract"),
+    ("내년에 연봉을 얼마나 올려 주나요?", False, None),
+])
+def test_예시_응답은_예시라고_알린다(question, found, kind):
+    data = ask(question=question).json()
+    assert data["found"] is found
+    assert data["example"] is True and "예시" in data["warning"]
+    assert [s["kind"] for s in data["sources"]] == ([kind] if kind else [])
+    assert (data["answer"] is None) is not found
+
+
+def test_빈_질문과_긴_질문을_안내한다():
+    assert ask(question="  ").json()["error"] == {"code": "empty_question", "message": "질문을 적어 주세요."}
+    assert ask(question="가" * 501).json()["error"]["code"] == "question_too_long"
+    assert ask(question="가" * 500).status_code == 200
+    assert ask(contract="").json()["error"]["code"] == "empty_contract"
+
+
+@pytest.mark.parametrize("answer, sources", [
+    ("출처 없는 답", []),
+    ("지어낸 인용", [{"kind": "contract", "title": "근로계약서", "text": "식대는 따로 준다."}]),
+    (None, [LAW]),
+    ("  ", [LAW]),
+])
+def test_근거가_없는_답은_보내지_않는다(monkeypatch, answer, sources):
+    use(monkeypatch, answer, *sources)
+    data = ask().json()
+    assert (data["found"], data["answer"], data["sources"]) == (False, None, [])
+
+
+def test_원문에_있는_출처만_남긴다(monkeypatch):
+    real = {"kind": "contract", "title": "근로계약서", "text": "식대는 연봉에 포함한다."}
+    use(monkeypatch, "포함돼요.", real, {"kind": "posting", "title": "채용공고", "text": "지어낸 문장"}, LAW)
+    data = ask().json()
+    assert (data["found"], data["answer"], data["example"]) == (True, "포함돼요.", False)
+    assert [s["kind"] for s in data["sources"]] == ["contract", "law"]
+
+
+def test_단정하는_답은_기본_문장으로_바꾼다(monkeypatch):
+    use(monkeypatch, "이 계약은 위법이에요.", LAW)
+    assert ask().json()["answer"] == service.SAFE_ANSWER
+
+
+def test_실패와_시간_초과를_근거_없음과_구분한다(monkeypatch):
+    def broken(*args):
+        raise ConnectionError
+
+    monkeypatch.setattr(ai, "answer_question", broken)
+    assert (ask().status_code, ask().json()["error"]["code"]) == (503, "ask_failed")
+    monkeypatch.setattr(service, "TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(ai, "answer_question", lambda *args: time.sleep(0.3))
+    assert (ask().status_code, ask().json()["error"]["code"]) == (504, "timeout")
