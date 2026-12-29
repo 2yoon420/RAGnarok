@@ -178,6 +178,19 @@ def test_지어낸_인용문은_지우고_재확인으로_둔다(searches, model
     assert (item["status"], item["contract_quote"]) == ("재확인", None)
 
 
+def test_식대가_없어지고_다른_수당이_생기면_좋아졌다고_하지_않는다(searches, monkeypatch):
+    monkeypatch.setitem(VERDICTS, "식대", "우대")
+    contract = CONTRACT.replace("식대 월 8만 원", "교통비 월 2만 원")
+    assert by_category(compare_contract(POSTING, contract, "5~29명"))["식대"]["status"] == "재확인"
+
+
+def test_계약서에만_있고_없음이라고_적힌_수당은_뺀다(searches):
+    contract = CONTRACT + "\n위약금: 없음"
+    assert "위약금" not in by_category(compare_contract(POSTING, contract, "5~29명"))
+    posting = POSTING + "\n위약금: 받지 않음"
+    assert "위약금" in by_category(compare_contract(posting, contract, "5~29명"))
+
+
 def test_인용문은_입력한_원문에_있다(searches):
     for item in compare_contract(POSTING, CONTRACT, "5~29명")["items"]:
         assert item["posting_quote"] is None or item["posting_quote"] in POSTING

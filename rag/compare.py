@@ -6,7 +6,7 @@ from rag import judge
 from rag.extract import Condition, extract_conditions
 from rag.index import open_store
 from rag.llm import ModelError
-from rag.numbers import compare_numbers
+from rag.numbers import compare_numbers, lacks_allowance, with_pay_unit
 from rag.schema import (
     CATEGORIES,
     CHECK_STATUSES,
@@ -28,6 +28,9 @@ EXPLAIN_FAILED_WARNING = "설명을 만들지 못한 항목이 있어 기본 문
 # 공고에 없어도 계약서에 있어야 하는 항목. 연차는 5명 이상일 때만 더한다.
 ALWAYS_NEEDED = ("임금", "근로시간", "휴일")
 LEAVE_MIN_EMPLOYEES = 5
+
+# 계약서에만 있고 "없음"이라고 적혀 있으면 양쪽에 모두 없는 것과 같은 항목
+MAY_BE_NONE = ("식대", "포괄임금", "위약금", "복지")
 
 # 공용 API에 한꺼번에 보내는 요청 수의 한도
 MAX_CALLS = 4
@@ -71,17 +74,28 @@ def _decide(
                 category == "연차" and employees >= LEAVE_MIN_EMPLOYEES
             ):
                 statuses[category] = "빠짐"
+        elif posting is None and category in MAY_BE_NONE and contract.value.endswith("없음"):
+            continue
         elif any(found is not None and found.quote is None for found in (posting, contract)):
             statuses[category] = "재확인"  # 원문에서 확인하지 못한 값이다
         elif contract is None:
             statuses[category] = "빠짐"
         else:
-            status = posting and compare_numbers(category, posting.value, contract.value)
+            left, right = posting and posting.value, contract.value
+            if posting and category == "임금":
+                left = with_pay_unit(left, posting.quote)
+                right = with_pay_unit(right, contract.quote)
+            status = posting and compare_numbers(category, left, right)
             if status:
                 statuses[category] = status
             else:
                 unclear[category] = (posting, contract)
     statuses |= judge.judge_meaning(unclear)
+    if statuses.get("식대") in ("우대", "일치") and "식대" in in_posting:
+        posting, contract = in_posting["식대"], in_contract["식대"]
+        # 식대가 없어지고 다른 수당이 생긴 것을 좋아졌다고 하지 않는다.
+        if lacks_allowance(posting.value, contract.value, contract.quote):
+            statuses["식대"] = "재확인"
     return {category: statuses[category] for category in CATEGORIES if category in statuses}
 
 

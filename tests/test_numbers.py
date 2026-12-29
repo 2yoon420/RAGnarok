@@ -1,6 +1,6 @@
 import pytest
 
-from rag.numbers import compare_numbers
+from rag.numbers import compare_numbers, lacks_allowance, with_pay_unit
 
 
 @pytest.mark.parametrize(
@@ -56,3 +56,29 @@ from rag.numbers import compare_numbers
 )
 def test_숫자_비교(category, posting, contract, status):
     assert compare_numbers(category, posting, contract) == status
+
+
+@pytest.mark.parametrize(
+    ("posting", "contract", "lacks"),
+    [
+        ("점심값 월 9만 원", "교통비 4만 원", True),
+        ("점심값 월 9만 원", "식대 9만 원, 교통비 4만 원", False),
+        ("월 9만 원", "식대 월 9만 원", False),
+        ("식대, 통신비", "식대 9만 원", True),
+    ],
+)
+def test_공고의_수당이_계약서에_없는지_안다(posting, contract, lacks):
+    assert lacks_allowance(posting, contract) == lacks
+
+
+def test_값에_수당_이름이_없으면_원문_문장에서_찾는다():
+    assert lacks_allowance("식대 9만 원", "월 4만 원", "교통비로 월 4만 원을 준다")
+    assert not lacks_allowance("식대 9만 원", "월 9만 원", "식대로 월 9만 원을 준다")
+
+
+def test_금액만_있으면_원문_문장에서_기준을_찾는다():
+    assert with_pay_unit("1,900,000원", "시간급이 아닌 월급 1,900,000원") != "1,900,000원"
+    left, right = "월 190만 원", with_pay_unit("1,900,000원", "월급은 1,900,000원")
+    assert compare_numbers("임금", left, right) == "일치"
+    assert with_pay_unit("월 190만 원", "연봉 이야기") == "월 190만 원"
+    assert with_pay_unit("190만 원", None) == "190만 원"
