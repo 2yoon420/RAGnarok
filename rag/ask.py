@@ -98,6 +98,13 @@ LEAVE_OUT = {
     # 공고와 계약서의 차이 ↔ 계약서와 법·실제 근로조건·취업규칙의 차이
     f"{HIRING} 제4조제3항": tuple(f"{LABOR} 제{n}조" for n in (15, 19, 97)),
 }
+# 근로기준법 제8장(재해보상)은 일하다 다치거나 병든 경우만 정한다. 이런 말이 없는 질문에 주면
+# 모델이 휴업보상(제79조, 60%)을 회사 사정으로 쉴 때의 휴업수당(제46조, 70%)과 섞는다.
+INJURY_LAWS = tuple(f"{LABOR} 제{n}조" for n in range(78, 93))
+_INJURY = re.compile(
+    r"다[치쳐쳤친칠]|부상|상해|질병|질환|아[프파팠픈]|병[원들가]|직업병|산재|산업 ?재해|재해|업무상|사고|요양|장[해애]"
+    r"|사망|죽|유족|장례|치료|입원|수술|골절|화상|몸|건강|과로"
+)
 SCOPE_LAWS = {  # 법: (적용되는 최소 인원, 적용 범위 조항)
     LABOR: (5, f"{LABOR} 제11조제2항"),
     FIXED_TERM: (5, f"{FIXED_TERM} 제3조제2항"),
@@ -128,7 +135,7 @@ _VERDICT = re.compile(
 _CONCLUSION = re.compile(r"^(따라서|그러므로|그래서|결론적으로|즉|그 결과)[ ,]|므로|때문에|(내용|조건)이 (돼|되|됩)|않게 (돼|되|됩)|수도 있|실제 근로관계")
 # 앞 문장을 뺐을 때 혼자 남으면 어색한 이음말과, 무엇을 가리키는지 알 수 없는 말
 _CONNECTIVE = re.compile(r"^(하지만|그러나|그렇지만|다만|단|또한|또|그리고|반면|반면에|더불어|예를 들어|같은 법 (시행령 )?제\S+(에 따라|에 따르면))[ ,]+")
-_POINTS_BACK = re.compile(r"^(이는|이것은|이를|이때|이 경우|이런 경우|이러한 경우|그 경우)[ ,]")
+_POINTS_BACK = re.compile(r"^(이는|이것은|이를|이때|이 경우|이런 경우|이러한 경우|그 경우)[ ,]|^.{0,30}(도|역시) 같은 (내용|취지)")
 # 근거로 든 자료에 이 낱말이 없는데 쓰면 지어낸 것으로 본다.
 _ONLY_IF_CITED = ("우선", "자동", "무조건", "해석")
 # 계약서의 "월급의 90%"와 법의 "최저임금의 90%"는 기준이 다른데 모델이 자주 섞는다.
@@ -138,6 +145,11 @@ _REVERSED_LIMIT = re.compile(r"통상임금(이|가) .{0,20}(초과|넘|많|높|
 # 수습 3개월은 최저임금을 낮출 수 있는 기간이다. 모델은 수습 자체를 3개월까지만 둘 수 있다고 잘못 말한다.
 _PROBATION_LIMIT = re.compile(r"수습 ?(기간)?[은을이].{0,40}(이내|까지|이하|넘|초과).{0,12}(정해야|정하도록|해야|제한|둘 수 (있|없)|할 수 없)")
 _RIGHT = re.compile(r"(요구|청구|주장|신청)(?=[을를]? ?할 (?:수|권리가) 있)")
+# "받을 권리가 있다"는 회사의 의무나 근로자의 권리를 정한 조문이 있을 때만 쓴다. 하지 말라고만 한 조문으로는 쓰지 않는다.
+_ENTITLED = re.compile(r"권리(가|도) ?(있|생기|생겨|보장)|권리를 ?(가지|가져|가집|갖)")
+_GIVES_RIGHT = re.compile(r"권리|야 한다|수 있다|유급")
+# 공고는 근로계약이 아니므로 공고를 근거로 요구할 수 있다고 말하지 않는다.
+_RIGHT_FROM_POSTING = re.compile(r"(공고|광고).{0,60}((요구|청구|주장)(을|를)? ?할 (수|권리가) 있|권리(가|를|도) ?(있|가지|가져|갖))")
 # 시효 조항은 "3년간 행사하지 아니하면 소멸한다"고만 적는다. "3년 이내에 청구할 수 있다"는 같은 뜻이다.
 _CLAIM_PERIOD = re.compile(r"\d+ ?년 ?(이내|안|내|동안|간|까지)(에|에만|만)? ?청구")
 # 자료에 없다는 말은 근거를 보여 줄 수 없다.
@@ -247,6 +259,8 @@ def _collect_laws(
     laws = [law for law in always if law.min_employees <= employees]
     laws += [law for law in get_laws([source.title for source in found.sources]) if law not in laws]
     left_out = tuple(title for law in always for title in LEAVE_OUT.get(law.title, ()))
+    if not _INJURY.search(question):
+        left_out += INJURY_LAWS
     laws = [law for law in laws if not law.title.startswith(left_out)]
     must_tell = [law for law in always if law.min_employees > employees]
     if must_tell:
@@ -305,7 +319,7 @@ def _is_supported(
     text = sentence.text.strip()
     if not text or not sentence.refs or any(ref not in laws and ref not in lines for ref in sentence.refs):
         return False
-    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT)):
+    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT, _RIGHT_FROM_POSTING)):
         return False
     cited = [laws[ref] for ref in sentence.refs if ref in laws]
     quoted = " ".join(lines[ref] for ref in sentence.refs if ref in lines)
@@ -326,6 +340,8 @@ def _is_supported(
     law_text = " ".join(law.text for law in cited)
     in_time = "시효로 소멸" in law_text and _CLAIM_PERIOD.search(text)
     if any(right not in law_text and not (right == "청구" and in_time) for right in _RIGHT.findall(text)):
+        return False
+    if _ENTITLED.search(text) and not _GIVES_RIGHT.search(law_text):
         return False
     # 법원에 청구해야 하는 일을 누구나 바로 받을 수 있는 것처럼 말하면 안 된다.
     if "청구" in text and "법원" in source and "법원" not in text:
