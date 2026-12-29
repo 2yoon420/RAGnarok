@@ -2,6 +2,7 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -248,6 +249,78 @@ def test_월급의_비율과_최저임금의_비율을_섞지_않는다():
         assert ask._is_supported(sentence, "", {"1": law}, lines, False) is expected
 
 
+def test_평균임금의_비율은_근거에_있을_때만_말한다():
+    shutdown = ask.Law("가상법 제3조", None, "휴업하면 평균임금의 100분의 70 이상을 지급한다", 1, "law", None, None)
+    minimum = ask.Law("가상법 제2조", None, "최저임금액에서 100분의 10을 뺀 금액으로 한다", 1, "law", None, None)
+    for text, ref, expected in (
+        ("회사 사정으로 쉬면 평균임금의 70% 이상을 받아요.", "1", True),
+        ("평균임금의 70%가 통상임금을 초과하면 통상임금을 줄 수 있어요.", "1", True),
+        ("통상임금이 평균임금의 70%를 초과하면 통상임금을 받아요.", "1", False),
+        ("회사 사정으로 쉬면 평균임금의 60%를 받아요.", "1", False),
+        ("회사 사정으로 쉬면 월급의 70%를 받아요.", "1", False),
+        ("평균임금은 월급의 70%예요.", "1", False),
+        ("수습기간에는 평균임금의 90%를 받아요.", "2", False),
+    ):
+        sentence = ask._Sentence(text=text, refs=[ref])
+        assert ask._is_supported(sentence, "", {"1": shutdown, "2": minimum}, {}, False) is expected, text
+
+
+def test_시효_조항으로_청구할_수_있는_기간을_말할_수_있다():
+    period = ask.Law("가상법 제4조", None, "임금채권은 3년간 행사하지 아니하면 시효로 소멸한다", 1, "law", None, None)
+    late = ask.Law("가상법 제5조", None, "3년이 지난 서류는 버린다", 1, "law", None, None)
+    for text, ref, expected in (
+        ("밀린 임금은 3년 이내에 청구할 수 있어요.", "1", True),
+        ("밀린 임금은 3년 동안 청구할 수 있어요.", "1", True),
+        ("밀린 임금은 5년 이내에 청구할 수 있어요.", "1", False),
+        ("3년이 지나도 청구할 수 있어요.", "1", False),
+        ("회사에 이자를 청구할 수 있어요.", "1", False),
+        ("3년 이내에 사과를 요구할 수 있어요.", "1", False),
+        ("밀린 임금은 3년 이내에 청구할 수 있어요.", "2", False),
+    ):
+        sentence = ask._Sentence(text=text, refs=[ref])
+        assert ask._is_supported(sentence, "", {"1": period, "2": late}, {}, False) is expected, text
+
+
+def test_의무나_권리를_정한_조문이_있어야_권리가_있다고_말한다():
+    texts = {
+        "1": "채용광고에서 제시한 근로조건을 불리하게 변경하여서는 아니 된다",
+        "2": "1주에 평균 1회 이상의 유급휴일을 보장하여야 한다",
+        "3": "5월 1일을 유급휴일로 한다",
+        "4": "근로자의 요구가 있으면 서면을 교부하여야 한다",
+    }
+    laws = {ref: ask.Law(f"가상법 제{ref}조", None, text, 1, "law", None, None) for ref, text in texts.items()}
+    lines = {"공a": "임금: 월 230만 원"}
+    for text, refs, expected in (
+        ("월급을 그대로 지급받을 권리가 있어요.", ["1"], False),
+        ("월급을 그대로 받을 권리를 가져요.", ["1"], False),
+        ("월급을 받을 권리가 있어요.", ["공a"], False),
+        ("주휴수당을 받을 권리가 있어요.", ["2"], True),
+        ("노동절에는 유급으로 쉴 권리가 있어요.", ["3"], True),
+        ("서면을 받을 권리가 있어요.", ["4"], True),
+        ("서면을 요구할 수 있어요.", ["4"], True),
+        ("채용공고와의 차이를 근거로 월급을 요구할 수 있어요.", ["4"], False),
+        ("공고에 적힌 월급을 받을 권리가 있어요.", ["1", "4"], False),
+    ):
+        sentence = ask._Sentence(text=text, refs=refs)
+        assert ask._is_supported(sentence, "", laws, lines, False) is expected, text
+
+
+def test_다친_이야기가_없으면_산재_보상_조항을_주지_않는다(monkeypatch):
+    names = ("근로기준법 제46조제1항", "근로기준법 제79조제2항", "근로기준법 제92조", "근로기준법 제93조")
+    laws = [ask.Law(name, None, "원문", 1, "law", None, None) for name in names]
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law for law in laws if law.title in titles])
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=laws, warning=None))
+    for question, expected in (
+        ("회사 사정으로 쉬는데 돈을 받나요?", [names[0], names[3]]),
+        ("일감이 없다고 며칠 쉬래요", [names[0], names[3]]),
+        ("일하다 다쳐서 쉬는데 돈을 받나요?", list(names)),
+        ("산재로 쉬면 월급은요?", list(names)),
+        ("허리가 아파서 못 나가요", list(names)),
+    ):
+        found, *_ = ask._collect_laws(question, "30명 이상", [])
+        assert [law.title for law in found] == expected, question
+
+
 def test_앞_문장을_빼면_이음말을_다듬는다(model):
     model.sentences = [
         ("이 계약서는 위법이에요.", ["계b"]),
@@ -255,6 +328,8 @@ def test_앞_문장을_빼면_이음말을_다듬는다(model):
         ("또한 월급이 계약서에 적혀 있어요.", ["계b"]),
         ("벌금을 내야 해요.", ["계b"]),
         ("이는 계약서에 적힌 월급이에요.", ["계b"]),
+        ("벌금을 내야 해요.", ["계b"]),
+        ("계약서도 같은 내용을 적고 있어요.", ["계b"]),
     ]
     result = answer_question("제 월급은 얼마인가요?", POSTING, CONTRACT, "5~29명")
     assert result["answer"] == "월급은 2,200,000원이에요.\n또한 월급이 계약서에 적혀 있어요."
