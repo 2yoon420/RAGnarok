@@ -12,6 +12,7 @@ from rag.ask import NO_PENALTY, NO_VERDICT, SEE_MORE, SEE_PENALTY, SEE_SOURCES, 
 from rag.index import save_chunks
 from rag.llm import ModelConnectionError
 from rag.schema import SIZE_TO_EMPLOYEES
+from rag.scope import EQUALITY
 from tests.conftest import make_chunk
 
 POSTING = """달빛 빵집 채용
@@ -398,10 +399,22 @@ def test_다친_이야기가_없으면_산재_보상_조항을_주지_않는다(
         ("시급이 낮아요", "최저임금법 제6조제3항", "최저임금액을 지급한 것으로 봐요.", False),
         ("시급이 낮아요", "최저임금법 제6조제3항", "최저임금액을 지급하기로 한 것으로 봐요.", True),
         ("회사가 처벌받나요?", "근로기준법 제115조", "회사에도 양벌규정이 있어요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제1항", "출산전후휴가는 90일이고 유급이에요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제1항", "출산전후휴가는 90일이에요.", True),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "이 중 최초 60일은 유급이에요.", True),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "나머지 기간은 유급이 아니에요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "최초 60일은 유급이고 나머지는 무급이에요.", False),
+        ("출산휴가는 유급인가요?", "근로기준법 제74조제4항", "최초 60일은 유급이고 나머지는 유급이 아니에요.", False),
+        ("아내가 출산해요", f"{EQUALITY} 제18조의4제3항", "배우자 출산전후휴가는 출산일부터 20일 이내에 청구해야 해요.", False),
+        ("아내가 유산했어요", f"{EQUALITY} 제18조의4제3항", "유산한 날부터 20일 이내에 청구해야 해요.", True),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "근로자가 요청하면 휴게시간을 주지 않아도 돼요.", False),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "24시간 일해도 요청하면 휴게시간을 주지 않아도 돼요.", False),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "4시간 일할 때 근로자가 요청하면 휴게시간을 주지 않아도 돼요.", True),
+        ("쉬는 시간은요?", "근로기준법 제54조제1항", "4시간이면 휴게시간을 주어야 해요.", True),
     ],
 )
 def test_조건을_빠뜨리거나_섞은_문장은_보여_주지_않는다(question, title, text, expected):
-    original = "서면으로 촉구, 의견, 동의, 승인, 12시간, 최종 3개월분, 보상할 의무가 없다, 인가, 14일, 3회, 1주, 2주, 2년, 13세, 48시간, 비상(非常), 청구"
+    original = "서면으로 촉구, 의견, 동의, 승인, 12시간, 최종 3개월분, 보상할 의무가 없다, 인가, 14일, 3회, 1주, 2주, 2년, 13세, 48시간, 비상(非常), 청구, 유급, 90일, 60일, 20일, 4시간, 24시간"
     if "제43조의8" in title:
         original += "법원에 청구할 수 있다"
     law = ask.Law(title, None, original, 1, "law", None, None)
@@ -455,6 +468,10 @@ def test_탄력근무_이야기가_없으면_그_정산_조항을_주지_않는�
         ("근로자의 날에 쉬나요?", "노동절 제정에 관한 법률"),
         ("노동절에 쉬나요?", "근로기준법 시행령 제30조제2항"),
         ("계약이 끝났는데 갱신을 안 해 줘요", "기간제법 제4조제2항"),
+        ("출산휴가는 며칠이고 유급인가요?", "근로기준법 제74조제4항"),
+        ("아내가 출산하면 남편도 휴가가 있나요?", f"{EQUALITY} 제18조의2제3항"),
+        ("쉬는 시간은 얼마나 되나요?", "근로기준법 제54조제1항"),
+        ("짧게 일하는데 고용보험에 드나요?", "고용보험법 시행령 제3조제2항"),
     ],
 )
 def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title):
@@ -472,6 +489,10 @@ def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title)
         ("계약직인데 실제로 몇 년까지 일하나요?", "근로기준법 제19조제1항"),
         ("공고와 실제 계약이 달라요", "근로기준법 제19조제1항"),
         ("월급을 안 주면 처벌받나요?", "근로기준법 제114조"),
+        ("출산휴가 중에 해고할 수 있나요?", "근로기준법 제74조제4항"),
+        ("아내가 출산하면 남편도 휴가가 있나요?", "근로기준법 제74조제1항"),
+        ("아내가 유산했는데 휴가가 있나요?", f"{EQUALITY} 제18조의2제1항"),
+        ("고용보험에 꼭 들어야 하나요?", "고용보험법 시행령 제3조제1항"),
     ],
 )
 def test_다른_주제의_질문에는_조항을_붙이지_않는다(question, title):
@@ -523,6 +544,34 @@ def test_원문의_말끝을_다듬는다(model, ending):
     title = "근로기준법 제60조제1항"
     model.sentences = [(f"연차는 15일로 {ending}", [title])]
     assert answer_question("연차는 며칠인가요?", "", "", "30명 이상")["answer"].startswith("연차는 15일로 봐요")
+
+
+def test_고용보험에서_빠진다고만_하고_예외를_빼면_보여_주지_않는다():
+    laws = {
+        "1": ask.Law("고용보험법 시행령 제3조제1항", None, "1개월 60시간 미만, 1주 15시간 미만", 1, "law", None, None),
+        "2": ask.Law("고용보험법 시행령 제3조제2항", None, "3개월 이상 계속하여 근로를 제공하는 근로자", 1, "law", None, None),
+    }
+
+    def keep(*sentences):
+        given = [ask._Sentence(text=text, refs=[ref]) for text, ref in sentences]
+        return [s.text for s in ask._keep_supported(given, "짧게 일하는데 고용보험에 드나요?", laws, {}, False)]
+
+    left_out = ("1주 15시간 미만으로 일하면 적용 대상에서 제외돼요.", "1")
+    exception = ("다만, 3개월 이상 계속 일하면 적용돼요.", "2")
+    assert keep(left_out) == []
+    assert keep(left_out, exception) == [left_out[0], exception[0]]
+    # 예외 문장도 확인을 통과하지 못하면 없는 것과 같다.
+    assert keep(left_out, (exception[0], "9")) == []
+    assert keep(exception) == ["3개월 이상 계속 일하면 적용돼요."]
+
+
+def test_아내의_출산을_물으면_유산_휴가_조항을_주지_않는다(monkeypatch):
+    first, other = (ask.Law(f"{EQUALITY} {n}", None, "원문", 1, "law", None, None) for n in ("제18조의2제1항", "제18조의4제3항"))
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=[other], warning=None))
+    monkeypatch.setattr(ask, "get_laws", lambda _: [other])
+    question = "아내가 출산하면 남편도 휴가가 있나요?"
+    assert ask._collect_laws(question, "30명 이상", [first])[0] == [first]
+    assert ask._collect_laws(question, "30명 이상", [])[0] == [other]
 
 
 def test_임산부를_물으면_두_경우로_나누라고_모델에_알린다(model):
