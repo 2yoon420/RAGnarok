@@ -144,11 +144,11 @@ tasks/            PRD와 작업 목록 (각자)
 
 ## 명령어
 
-이 저장소에는 아직 코드와 `pyproject.toml`이 없다. 아래는 생긴 뒤에 쓸 명령이고, 이 저장소에서 아직 실행해 보지 않았다. 모두 저장소 루트에서 실행한다.
+모두 저장소 루트에서 실행한다. 아직 코드가 없어서 지금은 설치와 패키지 추가만 할 수 있다.
 
-- 설치: `uv sync` (`pyproject.toml`이 생긴 뒤)
-- 패키지 추가: `uv add [패키지]`
+- 설치: `uv sync` (Python 3.12도 없으면 uv가 받는다)
+- 패키지 추가: `uv add [패키지]`, 개발용은 `uv add --dev [패키지]`
 - 서버 실행: `uv run uvicorn app.main:app --reload` (`app/main.py`가 생긴 뒤)
 - 테스트: `uv run pytest` (`tests/`가 생긴 뒤)
 
-실제로 실행해 본 뒤 이 설명을 고치고, 바뀐 명령은 `README.md`에도 적는다.
+명령이 생기거나 바뀌면 실제로 실행해 본 뒤 여기와 `README.md`를 고친다.

@@ -83,7 +83,7 @@ flowchart LR
 └── uv.lock            설치할 패키지의 정확한 버전
 ```
 
-앞으로 맞춰 갈 대략적인 구조입니다. `app/`, `rag/`, `data/`, `tests/`, `pyproject.toml`, `uv.lock`은 아직 없고, 개발하면서 추가합니다. 파일 이름은 바뀔 수 있습니다.
+앞으로 맞춰 갈 대략적인 구조입니다. `app/`, `rag/`, `data/`, `tests/`는 아직 없고, 개발하면서 추가합니다. 파일 이름은 바뀔 수 있습니다.
 
 ## 팀원 시작 방법
 
@@ -109,13 +109,15 @@ API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다.
 
 모두 같은 버전의 패키지를 쓰도록 [uv](https://docs.astral.sh/uv/getting-started/installation/)로 관리합니다. `pip install`과 `requirements.txt`는 쓰지 않습니다. 아래 명령은 저장소의 맨 위 폴더에서 실행합니다.
 
-| 할 일 | 명령 | 쓸 수 있는 때 |
+| 할 일 | 명령 | 언제 |
 |---|---|---|
-| 패키지 설치 | `uv sync` | `pyproject.toml`이 추가된 뒤. `develop`을 새로 받을 때마다 실행 |
-| 패키지 추가 | `uv add 패키지이름` | `pyproject.toml`이 추가된 뒤 |
+| 패키지 설치 | `uv sync` | 저장소를 처음 받았을 때, `develop`을 새로 받을 때마다 |
+| 패키지 추가 | `uv add 패키지이름` | 새 패키지가 필요할 때 |
 | 서버 실행 | `uv run uvicorn app.main:app --reload` | `app/main.py`가 추가된 뒤 |
 
 - 패키지를 추가하면 `pyproject.toml`과 `uv.lock`을 **함께** 커밋합니다.
+- Python 3.12가 없으면 `uv sync`가 함께 받습니다.
+- Mac은 Apple Silicon(M1 이후)과 macOS 14 이상이 필요합니다. Intel Mac에서는 Chroma가 쓰는 패키지의 설치 파일이 없습니다.
 - `.venv/`는 각자 컴퓨터에 만들어지는 폴더라 커밋하지 않습니다.
 
 ## 개발 방법: 3-file system
