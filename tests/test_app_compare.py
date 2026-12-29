@@ -4,7 +4,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app import ai, service
+from app import ai, fake_ai, service
 from app.main import app
 from rag import llm
 from rag.compare import SEARCH_FAILED_WARNING
@@ -161,11 +161,11 @@ def test_문서와_질문을_파일과_로그에_남기지_않는다(monkeypatch
         return real_open(file, mode, *args, **kwargs)
 
     use(monkeypatch, item(posting_quote=secret, contract_quote=secret))
-    source = {"kind": "contract", "title": "근로계약서", "text": secret}
-    monkeypatch.setattr(ai, "answer_question", lambda *args: {"answer": secret, "sources": [source]})
+    monkeypatch.setattr(ai, "answer_question", fake_ai.answer_question)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("builtins.open", spy)
-    body = {"posting": secret, "contract": secret, "company_size": "모름", "question": secret}
+    body = {"posting": secret, "contract": secret, "company_size": "모름", "question": secret,
+            "history": [{"question": secret, "answer": secret}]}
     resume = {"posting": secret, "resume": secret}
     assert client.post("/api/compare", json=body).status_code == 200
     assert client.post("/api/ask", json=body).status_code == 200
