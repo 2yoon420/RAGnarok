@@ -1,0 +1,198 @@
+{
+  "mode": "llm",
+  "warning": "미리 만들어 둔 예시 결과입니다. 입력한 문서를 비교한 결과가 아닙니다.",
+  "check_count": 4,
+  "counts": {
+    "불리": 3,
+    "빠짐": 1,
+    "재확인": 0,
+    "우대": 1,
+    "일치": 5,
+    "중립": 0
+  },
+  "suggestions": [
+    "수습 급여 80%는 괜찮은가요?",
+    "식대 포함이면 얼마나 줄어드나요?"
+  ],
+  "items": [
+    {
+      "category": "고용 형태",
+      "status": "불리",
+      "title": "정규직 → 계약직 1년",
+      "explanation": "공고에는 기간 제한이 없는 고용으로 적혀 있는데, 계약서에는 끝나는 때가 있는 계약으로 적혀 있어요.",
+      "posting": "정규직",
+      "posting_quote": "정규직",
+      "contract": "계약직 1년",
+      "contract_quote": "2028년 1월 3일까지(계약직 1년)",
+      "question": "채용공고에는 ‘정규직’으로 안내되어 있었는데, 계약서에는 ‘계약직 1년’으로 적혀 있습니다. 달라진 이유를 알 수 있을까요?",
+      "sources": [
+        {
+          "kind": "law",
+          "title": "채용절차법 제4조제3항",
+          "summary": null,
+          "text": "③ 구인자는 구직자를 채용한 후에 정당한 사유 없이 채용광고에서 제시한 근로조건을 구직자에게 불리하게 변경하여서는 아니 된다.",
+          "scope": "상시 30명 이상",
+          "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=218301",
+          "page": null
+        }
+      ]
+    },
+    {
+      "category": "수습 기간",
+      "status": "불리",
+      "title": "수습 3개월·100% → 6개월·80%",
+      "explanation": "공고보다 불리해졌어요: 수습 기간 3개월 → 6개월, 수습 중 급여 80%.",
+      "posting": "3개월, 급여 100%",
+      "posting_quote": "수습 3개월, 급여 100% 지급",
+      "contract": "6개월, 급여 80%",
+      "contract_quote": "입사 후 6개월간 수습기간을 두고 수습 중 급여는 80%를 지급한다",
+      "question": "채용공고에는 ‘수습 3개월, 급여 100%’로 안내되어 있었는데, 계약서에는 ‘수습 6개월, 급여 80%’로 적혀 있습니다. 달라진 이유를 알 수 있을까요?",
+      "sources": [
+        {
+          "kind": "law",
+          "title": "채용절차법 제4조제3항",
+          "summary": null,
+          "text": "③ 구인자는 구직자를 채용한 후에 정당한 사유 없이 채용광고에서 제시한 근로조건을 구직자에게 불리하게 변경하여서는 아니 된다.",
+          "scope": "상시 30명 이상",
+          "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=218301",
+          "page": null
+        }
+      ]
+    },
+    {
+      "category": "식대",
+      "status": "불리",
+      "title": "식대 15만 원 → 임금에 포함",
+      "explanation": "공고에는 식대가 임금과 별도였는데, 계약서에는 임금에 포함된다고 적혀 있어요.",
+      "posting": "월 15만 원 별도",
+      "posting_quote": "식대 월 15만 원 별도 지급",
+      "contract": "연봉에 포함",
+      "contract_quote": "식대는 연봉에 포함한다",
+      "question": "채용공고에는 ‘식대 15만 원’으로 안내되어 있었는데, 계약서에는 ‘식대 (임금에 포함)’로 적혀 있습니다. 달라진 이유를 알 수 있을까요?",
+      "sources": [
+        {
+          "kind": "law",
+          "title": "근로기준법 제17조제1항",
+          "summary": null,
+          "text": "제17조(근로조건의 명시) ① 사용자는 근로계약을 체결할 때에 근로자에게 다음 각 호의 사항을 명시하여야 한다. 근로계약 체결 후 다음 각 호의 사항을 변경하는 경우에도 또한 같다. <개정 2010. 5. 25.>\n1. 임금\n2. 소정근로시간\n3. 제55조에 따른 휴일\n4. 제60조에 따른 연차 유급휴가\n5. 그 밖에 대통령령으로 정하는 근로조건",
+          "scope": "모든 회사",
+          "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286771",
+          "page": null
+        },
+        {
+          "kind": "law",
+          "title": "채용절차법 제4조제3항",
+          "summary": null,
+          "text": "③ 구인자는 구직자를 채용한 후에 정당한 사유 없이 채용광고에서 제시한 근로조건을 구직자에게 불리하게 변경하여서는 아니 된다.",
+          "scope": "상시 30명 이상",
+          "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=218301",
+          "page": null
+        }
+      ]
+    },
+    {
+      "category": "휴일",
+      "status": "빠짐",
+      "title": "휴일 → 계약서에 없음",
+      "explanation": "공고에 있던 휴일 내용을 계약서에서 찾지 못했어요.",
+      "posting": "주휴일, 법정 공휴일 유급",
+      "posting_quote": "주휴일 및 법정 공휴일 유급 보장",
+      "contract": null,
+      "contract_quote": null,
+      "question": "채용공고에는 ‘주휴일 · 공휴일’이라고 안내되어 있었는데, 계약서에서는 휴일 내용을 찾지 못했습니다. 계약서에도 적어 주실 수 있을까요?",
+      "sources": [
+        {
+          "kind": "law",
+          "title": "근로기준법 제55조제1항",
+          "summary": null,
+          "text": "제55조(휴일) ① 사용자는 근로자에게 1주에 평균 1회 이상의 유급휴일을 보장하여야 한다. <개정 2018. 3. 20.>",
+          "scope": "모든 회사",
+          "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286771",
+          "page": null
+        },
+        {
+          "kind": "law",
+          "title": "근로기준법 제17조제1항",
+          "summary": null,
+          "text": "제17조(근로조건의 명시) ① 사용자는 근로계약을 체결할 때에 근로자에게 다음 각 호의 사항을 명시하여야 한다. 근로계약 체결 후 다음 각 호의 사항을 변경하는 경우에도 또한 같다. <개정 2010. 5. 25.>\n1. 임금\n2. 소정근로시간\n3. 제55조에 따른 휴일\n4. 제60조에 따른 연차 유급휴가\n5. 그 밖에 대통령령으로 정하는 근로조건",
+          "scope": "모든 회사",
+          "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=286771",
+          "page": null
+        }
+      ]
+    },
+    {
+      "category": "복지",
+      "status": "우대",
+      "title": "복지포인트 60만 원 추가",
+      "explanation": "공고에 없던 복지포인트가 계약서에 있어요.",
+      "posting": null,
+      "posting_quote": null,
+      "contract": "복지포인트 연 60만 원",
+      "contract_quote": "복지포인트 연 60만 원을 지급한다",
+      "question": null,
+      "sources": []
+    },
+    {
+      "category": "임금",
+      "status": "일치",
+      "title": "임금 연봉 3,400만 원",
+      "explanation": "금액이 같아요.",
+      "posting": "연봉 3,400만 원",
+      "posting_quote": "급여조건: 연봉 3,400만 원, 식대 월 15만 원 별도 지급",
+      "contract": "연봉 3,400만 원",
+      "contract_quote": "제4조(임금) 연봉 3,400만 원으로 하고, 식대는 연봉에 포함한다.",
+      "question": null,
+      "sources": []
+    },
+    {
+      "category": "근로시간",
+      "status": "일치",
+      "title": "근로시간 주 5일 09:00~18:00",
+      "explanation": "근로시간이 같아요.",
+      "posting": "주 5일(월~금) 09:00~18:00",
+      "posting_quote": "근무시간: 주 5일(월~금) 09:00~18:00, 휴게시간 1시간",
+      "contract": "주 5일(월~금) 09:00~18:00",
+      "contract_quote": "제3조(근로시간) 주 5일(월~금) 09:00~18:00, 휴게 12:00~13:00",
+      "question": null,
+      "sources": []
+    },
+    {
+      "category": "휴게시간",
+      "status": "일치",
+      "title": "휴게시간 12:00~13:00",
+      "explanation": "휴게시간의 길이가 같아요.",
+      "posting": "1시간",
+      "posting_quote": "근무시간: 주 5일(월~금) 09:00~18:00, 휴게시간 1시간",
+      "contract": "12:00~13:00",
+      "contract_quote": "제3조(근로시간) 주 5일(월~금) 09:00~18:00, 휴게 12:00~13:00",
+      "question": null,
+      "sources": []
+    },
+    {
+      "category": "연차",
+      "status": "일치",
+      "title": "연차 있음",
+      "explanation": "두 문서 모두 연차가 적혀 있어요.",
+      "posting": "연차 제공",
+      "posting_quote": "휴일/휴가: 주휴일 및 법정 공휴일 유급 보장, 연차 제공",
+      "contract": "근로기준법에 따라 부여",
+      "contract_quote": "제5조(연차) 연차 유급휴가는 근로기준법에 따라 부여한다.",
+      "question": null,
+      "sources": []
+    },
+    {
+      "category": "근무 장소",
+      "status": "일치",
+      "title": "근무 장소 서울특별시 강남구 달빛로 12",
+      "explanation": "근무 장소가 같은 지역이에요.",
+      "posting": "서울 강남구",
+      "posting_quote": "근무지: 서울 강남구",
+      "contract": "서울특별시 강남구 달빛로 12",
+      "contract_quote": "제2조(근무장소) 서울특별시 강남구 달빛로 12",
+      "question": null,
+      "sources": []
+    }
+  ],
+  "example": true
+}
