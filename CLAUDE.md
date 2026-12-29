@@ -43,13 +43,39 @@ RAGnarok 팀의 부트캠프 프로젝트다. 채용공고 하나를 지원 전�
 팀이 다르게 정하기 전까지 아래를 따른다.
 
 - Python 3.12, 가상환경은 저장소 루트의 `.venv`
-- Python 패키지는 루트의 `requirements.txt`(`uv`로 바꾸는 안은 아래 표 참고), 테스트는 `pytest`
+- Python 패키지는 `uv`로 관리한다. 추가할 때는 `uv add [패키지]`를 쓰고 `pip install`은 쓰지 않는다. `requirements.txt`는 만들지 않는다.
+- `pyproject.toml`과 `uv.lock`은 함께 커밋한다. `uv.lock`은 손으로 고치지 않는다.
+- 테스트는 `pytest`
 - 서버는 FastAPI, 화면은 HTML, CSS, JavaScript
 - 벡터 DB는 Chroma, 임베딩은 `furiosa-ai/Qwen3-Embedding-8B`, 재정렬은 `furiosa-ai/Qwen3-Reranker-8B`
 - 모델은 Furiosa RNGD(NPU)에서 실행하고 OpenAI 호환 API로 부른다.
 - 검색은 Advanced RAG: 질문 바꾸기 → 회사 규모로 거르기 → 벡터 검색 → 재정렬
 
 새 패키지는 사용자에게 이유를 설명하고 승인받은 뒤 추가한다.
+
+## 폴더 구조 (대략)
+
+아직 만들지 않은 폴더가 많다. 필요한 파일을 만들 때 이 구조에 맞춘다. 빈 폴더나 파일을 미리 만들지 않는다.
+
+```
+app/              서비스 (송중현)
+  main.py         서버와 API
+  service.py      비교 결과를 화면용으로 정리
+  rules.py        LLM 없이 하는 간이 비교
+  static/         화면 (HTML, CSS, JavaScript)
+rag/              RAG와 모델 연동 (이후윤)
+  extract.py      공고와 계약서에서 조건 뽑기
+  index.py        임베딩과 벡터 DB 저장
+  search.py       법령 검색과 재정렬
+  compare.py      조건 비교 (담당은 아직 정하지 않음)
+  llm.py          모델 호출과 설명
+data/             법령 자료와 가상 문서 (강금강)
+tests/            테스트 (정도욱)
+tasks/            PRD와 작업 목록 (각자)
+.agent/           3-file system 규칙
+```
+
+파일 이름은 바뀔 수 있다. 바탕으로 쓸 코드와 비교 기능의 담당은 이 구조로 정해진 것이 아니다. 아래 표를 따른다.
 
 ## 아직 정하지 않은 것
 
@@ -67,7 +93,6 @@ RAGnarok 팀의 부트캠프 프로젝트다. 채용공고 하나를 지원 전�
 | 내 경험 비교의 상태 이름 | 충족, 보완, 안 보임 / 충족, 부족, 확인 필요 |
 | 근거가 없을 때의 문구 | "제공된 문서에서 근거를 찾지 못했습니다" / "문서에서 찾을 수 없습니다." |
 | 질문창 | 넣는다 / 뺀다 |
-| Python 버전과 패키지 관리 | 제안: Python 3.12, `uv`와 `pyproject.toml` / 송중현의 안인 Python 3.10 이상, `requirements.txt` |
 
 ## 서비스가 꼭 지킬 것
 
@@ -119,4 +144,11 @@ RAGnarok 팀의 부트캠프 프로젝트다. 채용공고 하나를 지원 전�
 
 ## 명령어
 
-이 저장소에는 아직 코드가 없다. 설치, 실행, 테스트 명령은 실제로 실행해 본 뒤 여기와 `README.md`에 추가한다.
+이 저장소에는 아직 코드와 `pyproject.toml`이 없다. 아래는 생긴 뒤에 쓸 명령이고, 이 저장소에서 아직 실행해 보지 않았다. 모두 저장소 루트에서 실행한다.
+
+- 설치: `uv sync` (`pyproject.toml`이 생긴 뒤)
+- 패키지 추가: `uv add [패키지]`
+- 서버 실행: `uv run uvicorn app.main:app --reload` (`app/main.py`가 생긴 뒤)
+- 테스트: `uv run pytest` (`tests/`가 생긴 뒤)
+
+실제로 실행해 본 뒤 이 설명을 고치고, 바뀐 명령은 `README.md`에도 적는다.

@@ -41,7 +41,8 @@ flowchart LR
 | 구분 | 사용하는 것 |
 |---|---|
 | 화면 | HTML, CSS, JavaScript |
-| 서버 | Python(3.12와 `uv` 사용을 제안, 협의 중), FastAPI |
+| 서버 | Python 3.12, FastAPI |
+| 패키지 관리 | uv (`pyproject.toml`, `uv.lock`) |
 | 검색 | Chroma, LangChain, Advanced RAG |
 | 모델 | 임베딩 `Qwen3-Embedding-8B`, 재정렬 `Qwen3-Reranker-8B`, 답변 모델은 협의 중 |
 | 모델 실행 | Furiosa RNGD(NPU) |
@@ -61,12 +62,28 @@ flowchart LR
 ## 저장소 구조
 
 ```
-├── CLAUDE.md          팀원 모두의 Claude가 읽는 공통 규칙
+├── app/               서비스 (송중현)
+│   ├── main.py        서버와 API
+│   ├── service.py     비교 결과를 화면용으로 정리
+│   ├── rules.py       LLM 없이 하는 간이 비교
+│   └── static/        화면 (HTML, CSS, JavaScript)
+├── rag/               RAG와 모델 연동 (이후윤)
+│   ├── extract.py     공고와 계약서에서 조건 뽑기
+│   ├── index.py       임베딩과 벡터 DB 저장
+│   ├── search.py      법령 검색과 재정렬
+│   ├── compare.py     조건 비교 (담당 협의 중)
+│   └── llm.py         모델 호출과 설명
+├── data/              법령 자료와 가상 문서 (강금강)
+├── tests/             테스트 (정도욱)
+├── tasks/             기능별 PRD와 작업 목록 (각자 만듦)
 ├── .agent/            3-file system 규칙 파일 3개 (함께 씀)
-└── tasks/             기능별 PRD와 작업 목록 (각자 만듦)
+├── CLAUDE.md          팀원 모두의 Claude가 읽는 공통 규칙
+├── .env.example       필요한 환경 변수 이름
+├── pyproject.toml     사용하는 패키지 목록
+└── uv.lock            설치할 패키지의 정확한 버전
 ```
 
-코드 폴더는 바탕으로 쓸 코드를 정한 뒤 추가합니다.
+앞으로 맞춰 갈 대략적인 구조입니다. `app/`, `rag/`, `data/`, `tests/`, `pyproject.toml`, `uv.lock`은 아직 없고, 개발하면서 추가합니다. 파일 이름은 바뀔 수 있습니다.
 
 ## 팀원 시작 방법
 
@@ -86,7 +103,20 @@ flowchart LR
 
 3. 저장소 루트에서 Claude Code를 켭니다. `CLAUDE.md`와 `CLAUDE.local.md`는 자동으로 읽힙니다.
 
-API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다. 설치와 실행 방법은 코드가 들어온 뒤 추가합니다.
+API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다.
+
+## 패키지 관리: uv
+
+모두 같은 버전의 패키지를 쓰도록 [uv](https://docs.astral.sh/uv/getting-started/installation/)로 관리합니다. `pip install`과 `requirements.txt`는 쓰지 않습니다. 아래 명령은 저장소의 맨 위 폴더에서 실행합니다.
+
+| 할 일 | 명령 | 쓸 수 있는 때 |
+|---|---|---|
+| 패키지 설치 | `uv sync` | `pyproject.toml`이 추가된 뒤. `develop`을 새로 받을 때마다 실행 |
+| 패키지 추가 | `uv add 패키지이름` | `pyproject.toml`이 추가된 뒤 |
+| 서버 실행 | `uv run uvicorn app.main:app --reload` | `app/main.py`가 추가된 뒤 |
+
+- 패키지를 추가하면 `pyproject.toml`과 `uv.lock`을 **함께** 커밋합니다.
+- `.venv/`는 각자 컴퓨터에 만들어지는 폴더라 커밋하지 않습니다.
 
 ## 개발 방법: 3-file system
 
