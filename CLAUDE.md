@@ -48,7 +48,9 @@ RAGnarok 팀의 부트캠프 프로젝트다. 채용공고 하나를 지원 전�
 - 테스트는 `pytest`
 - 서버는 FastAPI, 화면은 HTML, CSS, JavaScript
 - 벡터 DB는 Chroma, 임베딩은 `furiosa-ai/Qwen3-Embedding-8B`, 재정렬은 `furiosa-ai/Qwen3-Reranker-8B`
-- 모델은 Furiosa RNGD(NPU)에서 실행하고 OpenAI 호환 API로 부른다.
+- 모델은 모두 공용 API(OpenAI 호환)로 부른다. 공용 API의 모델은 Furiosa RNGD(NPU)에서 실행된다. 우리가 NPU에 모델을 직접 올리지 않으므로, 문서와 발표에 "직접 올렸다"고 쓰지 않는다.
+- 조건 추출은 `furiosa-ai/Qwen3-30B-A3B-FP8`을 쓴다. `Qwen3-8B-FP8`은 공용 API에 없으니 쓰지 않는다.
+- 모델의 주소, 키, 이름은 코드에 쓰지 않고 `.env`에서 읽는다. 변수 이름은 `.env.example`을 따른다.
 - 검색은 Advanced RAG: 질문 바꾸기 → 회사 규모로 거르기 → 벡터 검색 → 재정렬
 
 새 패키지는 사용자에게 이유를 설명하고 승인받은 뒤 추가한다.
@@ -87,7 +89,7 @@ tasks/            PRD와 작업 목록 (각자)
 | 어떤 코드를 바탕으로 할지 | 강금강이 먼저 만든 `rag/compare.py`와 `app/` / 송중현의 안대로 새로 작성 (어느 쪽이든 위의 폴더 구조에 맞춤) |
 | 비교 기능의 담당 | 송중현 `compare.py`, `rules.py` / 이후윤 `compare_contract` / 강금강 `rag/compare.py` |
 | 벡터 DB | 강금강이 만든 것(1,805개 조각)을 그대로 사용 / 이후윤이 다시 저장 |
-| 답변 모델 | `gpt-oss-120b` / `Qwen3-30B-A3B-FP8` (조건 추출은 `Qwen3-8B-FP8`) |
+| 답변 모델 | 정해질 때까지 `gpt-oss-120b`를 쓴다 (강금강이 쓰는 모델) / `Qwen3-30B-A3B-FP8` |
 | 함수와 JSON 형식 | 송중현의 안 / 이후윤의 안 (내용은 각 담당에게 묻는다) |
 | 계약서 비교의 상태 이름 | 불리, 빠짐, 우대, 일치 / 여기에 재확인 추가 |
 | 내 경험 비교의 상태 이름 | 충족, 보완, 안 보임 / 충족, 부족, 확인 필요 |

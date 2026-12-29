@@ -30,7 +30,7 @@ flowchart LR
     D[근로계약서] --> C
     C --> S[법령 검색<br/>회사 규모로 거르기, 재정렬]
     DB[(Chroma<br/>법령)] --> S
-    S --> L[LLM 설명<br/>Furiosa RNGD NPU]
+    S --> L[LLM 설명<br/>공용 API, Furiosa RNGD NPU]
     L --> R[항목별 결과<br/>원문, 법령, 물어볼 말]
 ```
 
@@ -44,8 +44,8 @@ flowchart LR
 | 서버 | Python 3.12, FastAPI |
 | 패키지 관리 | uv (`pyproject.toml`, `uv.lock`) |
 | 검색 | Chroma, LangChain, Advanced RAG |
-| 모델 | 임베딩 `Qwen3-Embedding-8B`, 재정렬 `Qwen3-Reranker-8B`, 답변 모델은 협의 중 |
-| 모델 실행 | Furiosa RNGD(NPU) |
+| 모델 | 조건 추출 `Qwen3-30B-A3B-FP8`, 임베딩 `Qwen3-Embedding-8B`, 재정렬 `Qwen3-Reranker-8B`, 비교와 설명 `gpt-oss-120b`(협의 중) |
+| 모델 실행 | Furiosa RNGD(NPU)에서 실행되는 모델을 공용 API로 호출 |
 | 테스트 | pytest |
 
 ## 팀
@@ -102,6 +102,12 @@ flowchart LR
    ```
 
 3. 저장소 루트에서 Claude Code를 켭니다. `CLAUDE.md`와 `CLAUDE.local.md`는 자동으로 읽힙니다.
+
+4. `.env.example`을 복사해 `.env`를 만들고, 공용 API의 주소와 키를 네 곳에 똑같이 넣습니다. 주소는 `/v1`까지 적습니다.
+
+   ```bash
+   cp .env.example .env
+   ```
 
 API 키는 `.env`에만 넣고, GitHub나 채팅에 올리지 않습니다.
 
