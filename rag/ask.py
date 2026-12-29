@@ -133,9 +133,13 @@ _POINTS_BACK = re.compile(r"^(이는|이것은|이를|이때|이 경우|이런 �
 _ONLY_IF_CITED = ("우선", "자동", "무조건", "해석")
 # 계약서의 "월급의 90%"와 법의 "최저임금의 90%"는 기준이 다른데 모델이 자주 섞는다.
 _WAGE_RATE = re.compile(r"(?<!최저)(?<!통상)(월급|급여|임금)(을|를|의|은|는|이|가)? ?(약 )?\d+ ?(%|퍼센트)")
+# 휴업수당은 평균임금의 70%가 통상임금보다 많을 때 통상임금으로 줄 수 있다. 모델은 이 조건을 뒤집어 말하기도 한다.
+_REVERSED_LIMIT = re.compile(r"통상임금(이|가) .{0,20}(초과|넘|많|높|크)")
 # 수습 3개월은 최저임금을 낮출 수 있는 기간이다. 모델은 수습 자체를 3개월까지만 둘 수 있다고 잘못 말한다.
 _PROBATION_LIMIT = re.compile(r"수습 ?(기간)?[은을이].{0,40}(이내|까지|이하|넘|초과).{0,12}(정해야|정하도록|해야|제한|둘 수 (있|없)|할 수 없)")
 _RIGHT = re.compile(r"(요구|청구|주장|신청)(?=[을를]? ?할 (?:수|권리가) 있)")
+# 시효 조항은 "3년간 행사하지 아니하면 소멸한다"고만 적는다. "3년 이내에 청구할 수 있다"는 같은 뜻이다.
+_CLAIM_PERIOD = re.compile(r"\d+ ?년 ?(이내|안|내|동안|간|까지)(에|에만|만)? ?청구")
 # 자료에 없다는 말은 근거를 보여 줄 수 없다.
 _ABSENCE = re.compile(
     r"(내용|규정|제한|조항|조건|언급|명시|항목|기준|요소|사유)(이|가|은|는|도|된 것은|된 바)? ?(별도로 |따로 |전혀 )?"
@@ -301,7 +305,7 @@ def _is_supported(
     text = sentence.text.strip()
     if not text or not sentence.refs or any(ref not in laws and ref not in lines for ref in sentence.refs):
         return False
-    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE, _PROBATION_LIMIT)):
+    if any(rule.search(text) for rule in (_VERDICT, _CONCLUSION, _ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT)):
         return False
     cited = [laws[ref] for ref in sentence.refs if ref in laws]
     quoted = " ".join(lines[ref] for ref in sentence.refs if ref in lines)
@@ -319,12 +323,16 @@ def _is_supported(
     if any(word in text and word not in source for word in _ONLY_IF_CITED):
         return False
     # 조문에 없는 권리를 만들지 않는다.
-    if any(right not in " ".join(law.text for law in cited) for right in _RIGHT.findall(text)):
+    law_text = " ".join(law.text for law in cited)
+    in_time = "시효로 소멸" in law_text and _CLAIM_PERIOD.search(text)
+    if any(right not in law_text and not (right == "청구" and in_time) for right in _RIGHT.findall(text)):
         return False
     # 법원에 청구해야 하는 일을 누구나 바로 받을 수 있는 것처럼 말하면 안 된다.
     if "청구" in text and "법원" in source and "법원" not in text:
         return False
-    if _WAGE_RATE.search(text) and (cited or "최저" in text):
+    # 평균임금은 월급과 다른 말이다. 근거로 든 자료에 있을 때만 빼고 본다. 예: 휴업수당은 평균임금의 70% 이상
+    rate_text = text.replace("평균임금", "") if "평균임금" in source else text
+    if _WAGE_RATE.search(rate_text) and (cited or "최저" in text):
         return False
     # 두 문서가 다를 때 무엇이 적용되는지는 문서만 보고 말할 수 없다.
     if not cited and re.search(r"다르면|다를 (경우|때)|다르더라도|공고와 다른", text):

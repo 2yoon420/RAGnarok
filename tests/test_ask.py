@@ -248,6 +248,38 @@ def test_월급의_비율과_최저임금의_비율을_섞지_않는다():
         assert ask._is_supported(sentence, "", {"1": law}, lines, False) is expected
 
 
+def test_평균임금의_비율은_근거에_있을_때만_말한다():
+    shutdown = ask.Law("가상법 제3조", None, "휴업하면 평균임금의 100분의 70 이상을 지급한다", 1, "law", None, None)
+    minimum = ask.Law("가상법 제2조", None, "최저임금액에서 100분의 10을 뺀 금액으로 한다", 1, "law", None, None)
+    for text, ref, expected in (
+        ("회사 사정으로 쉬면 평균임금의 70% 이상을 받아요.", "1", True),
+        ("평균임금의 70%가 통상임금을 초과하면 통상임금을 줄 수 있어요.", "1", True),
+        ("통상임금이 평균임금의 70%를 초과하면 통상임금을 받아요.", "1", False),
+        ("회사 사정으로 쉬면 평균임금의 60%를 받아요.", "1", False),
+        ("회사 사정으로 쉬면 월급의 70%를 받아요.", "1", False),
+        ("평균임금은 월급의 70%예요.", "1", False),
+        ("수습기간에는 평균임금의 90%를 받아요.", "2", False),
+    ):
+        sentence = ask._Sentence(text=text, refs=[ref])
+        assert ask._is_supported(sentence, "", {"1": shutdown, "2": minimum}, {}, False) is expected, text
+
+
+def test_시효_조항으로_청구할_수_있는_기간을_말할_수_있다():
+    period = ask.Law("가상법 제4조", None, "임금채권은 3년간 행사하지 아니하면 시효로 소멸한다", 1, "law", None, None)
+    late = ask.Law("가상법 제5조", None, "3년이 지난 서류는 버린다", 1, "law", None, None)
+    for text, ref, expected in (
+        ("밀린 임금은 3년 이내에 청구할 수 있어요.", "1", True),
+        ("밀린 임금은 3년 동안 청구할 수 있어요.", "1", True),
+        ("밀린 임금은 5년 이내에 청구할 수 있어요.", "1", False),
+        ("3년이 지나도 청구할 수 있어요.", "1", False),
+        ("회사에 이자를 청구할 수 있어요.", "1", False),
+        ("3년 이내에 사과를 요구할 수 있어요.", "1", False),
+        ("밀린 임금은 3년 이내에 청구할 수 있어요.", "2", False),
+    ):
+        sentence = ask._Sentence(text=text, refs=[ref])
+        assert ask._is_supported(sentence, "", {"1": period, "2": late}, {}, False) is expected, text
+
+
 def test_앞_문장을_빼면_이음말을_다듬는다(model):
     model.sentences = [
         ("이 계약서는 위법이에요.", ["계b"]),
