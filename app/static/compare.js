@@ -138,7 +138,7 @@ function documentView(title, note, source, key) {
     last = place.end;
   }
   body.append(source.slice(last));
-  return el("article", "", el("header", "", el("h3", "", title), el("small", "note", note)), body, notes);
+  return el("article", "paper", el("header", "", el("h3", "", title), el("small", "note", note)), body, notes);
 }
 
 // 여러 줄에 걸친 글도 자연스럽게 이어지도록 button 대신 span을 쓴다

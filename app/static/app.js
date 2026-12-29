@@ -33,10 +33,22 @@ function icon(name, extra = "") {
 const look = (status) => STATUS[status] || { label: status, tone: "plain", check: true };
 
 // ---------- 화면 이동 ----------
+// 비교를 시작하면 머리말의 녹색이 커튼처럼 내려와 바탕을 채우고, 시작 화면으로 돌아가면 다시 올라간다(style.css의 .curtain)
+const CURTAIN_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900;
+let curtainTimer = 0;
+function setNight(night) {
+  const { classList } = document.body;
+  if (classList.contains("on-night") === night) return;
+  classList.toggle("on-night", night);
+  classList.add("curtain-moving");
+  clearTimeout(curtainTimer);
+  curtainTimer = setTimeout(() => classList.remove("curtain-moving"), CURTAIN_MS);
+}
 function show(view, push = true) {
   for (const v of ["input", "loading", "fail", "result"]) $(`view-${v}`).hidden = v !== view;
   document.body.classList.toggle("on-narrow", view === "input" || view === "fail");
   document.body.classList.toggle("on-start", view === "input"); // 시작 화면만 머리말이 높다
+  setNight(view !== "input");
   $("now").hidden = view !== "result";
   document.body.classList.toggle("has-chat", canAsk());
   toggleChat(false);
@@ -183,6 +195,8 @@ async function start(kind, body, push = true) {
   me.timer = setInterval(tick, 1000);
   try {
     const result = await api.compare(kind, body, me.controller.signal);
+    // 결과가 바로 와도 커튼이 다 내려온 뒤에 보여 준다
+    await new Promise((done) => { setTimeout(done, me.startedAt + CURTAIN_MS - Date.now()); });
     if (job !== me) return;
     stopJob();
     finish(kind, body, result);

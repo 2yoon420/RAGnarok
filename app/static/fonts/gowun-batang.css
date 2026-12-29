@@ -1,3 +1,5 @@
-/* 로고 "서명전야" 네 글자에 필요한 조각만 넣었다. */
+/* 결과 화면 제목용: 자주 쓰는 한글 2,350자와 영문, 숫자만 담았다. 없는 글자는 기본 글꼴로 보인다. */
+@font-face { font-family: "Gowun Batang"; font-weight: 700; font-display: swap; src: url("./gowun-batang-bold.woff2") format("woff2"); }
+/* 로고 "서명전야" 네 글자만 담은 작은 조각. 모든 화면에서 먼저 뜬다. */
 @font-face { font-family: "Gowun Batang"; font-weight: 700; font-display: swap; src: url("./gowun-batang-korean-700-normal-2.woff2") format("woff2"); unicode-range: U+BA85, U+C11C, U+C804; }
 @font-face { font-family: "Gowun Batang"; font-weight: 700; font-display: swap; src: url("./gowun-batang-korean-700-normal-3.woff2") format("woff2"); unicode-range: U+C57C; }
