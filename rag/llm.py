@@ -119,7 +119,7 @@ def _status_reason(status: int) -> str:
     return f"{reasons.get(status, '서버 오류' if status >= 500 else '요청이 거절됨')} (HTTP {status})"
 
 
-def _call_openai(task: Task, call: Callable):
+def call_openai(task: Task, call: Callable):
     """openai 호출의 실패를 문서 내용이 없는 오류로 바꾼다."""
     try:
         return call()
@@ -162,7 +162,7 @@ def ask_json(
             if problem
             else []
         )
-        response = _call_openai(
+        response = call_openai(
             task,
             lambda: client.chat.completions.create(
                 model=config.model,
@@ -234,12 +234,12 @@ def _check(task: Task) -> None:
     config = load_config(task)
     client = _client(config, CHECK_TIMEOUT_SECONDS, 0)
     if task == "EMBEDDING":
-        response = _call_openai(
+        response = call_openai(
             task, lambda: client.embeddings.create(model=config.model, input=["연결 시험"])
         )
         answered = bool(getattr(response, "data", None))
     else:
-        response = _call_openai(
+        response = call_openai(
             task,
             lambda: client.chat.completions.create(
                 model=config.model,
