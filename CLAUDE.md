@@ -136,7 +136,7 @@ tasks/            PRD와 작업 목록 (각자)
 형상관리 담당은 이후윤이다.
 
 - `main`과 `develop`에 직접 커밋하지 않는다. GitHub 규칙으로 보호되어 바로 push하면 거절된다. 모든 변경은 PR로 합친다.
-- 작업 순서: `develop`에서 `git pull` → `Feat/[기능이름]` 만들기 → 개발, push → `develop`으로 PR → 리뷰 → PR을 보낸 사람이 merge → GitHub와 로컬의 브랜치 삭제 → `develop`을 다시 pull
+- 작업 순서: `develop`에서 `git pull` → `Feat/[기능이름]` 만들기 → 개발, push → `develop`으로 PR → 리뷰(권장, 급하면 생략 가능) → PR을 보낸 사람이 merge → GitHub와 로컬의 브랜치 삭제 → `develop`을 다시 pull
 - 작은 단위로 자주 합친다. 함께 쓰는 파일을 고칠 때는 고칠 범위를 팀에 먼저 알린다.
 - `git push`, PR 만들기, merge, 브랜치 삭제는 사용자가 요청할 때만 한다.
 - 저장소는 공개 상태다. 올린 내용은 누구나 볼 수 있다.
@@ -146,11 +146,11 @@ tasks/            PRD와 작업 목록 (각자)
 
 ## 명령어
 
-모두 저장소 루트에서 실행한다. 아직 코드가 없어서 지금은 설치와 패키지 추가만 할 수 있다.
+모두 저장소 루트에서 실행한다. 서버는 아직 없다.
 
 - 설치: `uv sync` (Python 3.12도 없으면 uv가 받는다)
 - 패키지 추가: `uv add [패키지]`, 개발용은 `uv add --dev [패키지]`
 - 서버 실행: `uv run uvicorn app.main:app --reload` (`app/main.py`가 생긴 뒤)
-- 테스트: `uv run pytest` (`tests/`가 생긴 뒤)
+- 테스트: `uv run pytest`
 
 명령이 생기거나 바뀌면 실제로 실행해 본 뒤 여기와 `README.md`를 고친다.
