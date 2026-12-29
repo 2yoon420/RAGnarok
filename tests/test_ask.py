@@ -504,6 +504,10 @@ def test_탄력근무_이야기가_없으면_그_정산_조항을_주지_않는�
         ("아내가 출산하면 남편도 휴가가 있나요?", f"{EQUALITY} 제18조의2제3항"),
         ("쉬는 시간은 얼마나 되나요?", "근로기준법 제54조제1항"),
         ("짧게 일하는데 고용보험에 드나요?", "고용보험법 시행령 제3조제2항"),
+        ("알바도 4대보험에 드나요?", "국민연금법 시행령 제2조"),
+        ("알바도 4대보험에 드나요?", "국민건강보험법 시행령 제9조"),
+        ("알바도 4대보험에 드나요?", "고용보험법 시행령 제3조제2항"),
+        ("주말만 일하는데 국민연금을 내나요?", "국민연금법 시행령 제2조"),
     ],
 )
 def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title):
@@ -525,6 +529,8 @@ def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title)
         ("아내가 출산하면 남편도 휴가가 있나요?", "근로기준법 제74조제1항"),
         ("아내가 유산했는데 휴가가 있나요?", f"{EQUALITY} 제18조의2제1항"),
         ("고용보험에 꼭 들어야 하나요?", "고용보험법 시행령 제3조제1항"),
+        ("4대보험은 꼭 들어야 하나요?", "국민연금법 시행령 제2조"),
+        ("계약서에 근로시간과 4대보험이 적혀 있나요?", "국민연금법 시행령 제2조"),
         ("전세 계약을 갱신해 달라고 할 수 있나요?", "기간제법 제4조제1항"),
     ],
 )
@@ -596,6 +602,83 @@ def test_고용보험에서_빠진다고만_하고_예외를_빼면_보여_주�
     # 예외 문장도 확인을 통과하지 못하면 없는 것과 같다.
     assert keep(left_out, (exception[0], "9")) == []
     assert keep(exception) == ["3개월 이상 계속 일하면 적용돼요."]
+
+
+INSURANCE_LAWS = [
+    ("국민연금법 제8조제1항", "18세 이상 60세 미만인 근로자는 당연히 사업장가입자가 된다"),
+    ("국민건강보험법 제6조제2항", "모든 사업장의 근로자는 직장가입자가 된다. 고용 기간이 1개월 미만인 일용근로자는 제외한다"),
+    ("고용보험법 제8조제1항", "근로자를 사용하는 모든 사업에 적용한다"),
+    ("산업재해보상보험법 제6조", "근로자를 사용하는 모든 사업에 적용한다"),
+    ("국민연금법 시행령 제2조", "일용근로자는 근로일수가 8일 이상. 1개월 소정근로시간이 60시간 미만인 단시간근로자. 3개월 이상 사용자의 동의를 받아 희망하는 사람"),
+    ("국민건강보험법 시행령 제9조", "1개월 소정근로시간이 60시간 미만인 단시간근로자"),
+    ("고용보험법 제10조제1항", "소정근로시간이 대통령령으로 정하는 시간 미만인 근로자"),
+]
+
+
+@pytest.fixture
+def insurance_laws(monkeypatch):
+    laws = {title: ask.Law(title, None, text, 1, "law", None, None) for title, text in INSURANCE_LAWS}
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [laws[title] for title in titles if title in laws])
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=list(laws.values()), warning=None))
+    return laws
+
+
+@pytest.mark.parametrize(("question", "text", "title", "shown"), [
+    # 보험법이 정한 적용 대상을 그대로 이은 말은 새 결론이 아니다.
+    ("4대보험", "고용보험은 모든 사업에 적용되므로 가입해야 해요.", "고용보험법 제8조제1항", True),
+    ("4대보험", "국민연금은 자동으로 가입돼요.", "국민연금법 제8조제1항", True),
+    ("4대보험", "고용보험은 자동으로 가입돼요.", "고용보험법 제8조제1항", False),
+    ("4대보험", "근로시간이 짧으므로 건강보험에서 제외돼요.", "국민건강보험법 제6조제2항", False),
+    ("4대보험", "고용보험의 기준은 자료에 없으니 가입해야 해요.", "고용보험법 제8조제1항", False),
+    # 짧게 일하는 사람에게 60시간 기준 없이 가입한다고 하면 틀린다.
+    ("일주일에 10시간 일하면 4대보험", "국민연금에 가입해야 해요.", "국민연금법 제8조제1항", False),
+    ("일주일에 10시간 일하면 4대보험", "건강보험에 가입해야 해요.", "국민건강보험법 제6조제2항", False),
+    ("알바 4대보험", "건강보험은 1개월에 60시간 미만이면 제외돼요.", "국민건강보험법 시행령 제9조", True),
+    # 3개월 이상 일하면 바로 적용되는 것은 고용보험뿐이다.
+    ("알바 4대보험", "국민연금은 60시간 미만이면 제외되지만 3개월 이상 일하면 포함돼요.", "국민연금법 시행령 제2조", False),
+    ("알바 4대보험", "국민연금은 60시간 미만이면 제외되지만 3개월 이상 일하고 회사의 동의를 받아 희망하면 포함돼요.", "국민연금법 시행령 제2조", True),
+    ("알바 4대보험", "건강보험은 60시간 미만이면 제외돼요(예외는 동일해요).", "국민건강보험법 시행령 제9조", False),
+    ("알바 4대보험", "국민연금은 60시간 미만이고 8일 미만이면 원칙적으로 제외돼요.", "국민연금법 시행령 제2조", False),
+])
+def test_보험마다_다른_기준과_예외를_섞지_않는다(insurance_laws, question, text, title, shown):
+    given = [ask._Sentence(text=text, refs=["1"])]
+    assert bool(ask._keep_supported(given, question, {"1": insurance_laws[title]}, {}, False)) is shown
+
+
+def test_4대보험_답에서_빠진_보험만_한_번_더_묻는다(insurance_laws, model, monkeypatch):
+    names = [("국민연금", 0), ("건강보험", 1), ("고용보험", 2), ("산재보험", 3)]
+    good = [(f"{name}에 가입해요.", [INSURANCE_LAWS[n][0]]) for name, n in names]
+    document = ("계약서에는 고용보험만 적혀 있어요.", ["계a"])
+    first = [good[0], good[1], ("고용보험은 무조건 가입해요.", good[2][1]), good[3], document]
+    replies = [first, [("국민연금은 다시 쓴 문장이에요.", good[0][1]), good[2]]]
+
+    def answer(*args, **kwargs):
+        model.sentences = replies[len(model.users)]
+        return model(*args, **kwargs)
+
+    monkeypatch.setattr(llm, "ask_json", answer)
+    result = answer_question("4대보험은 꼭 들어야 하나요?", "", "보험: 고용보험", "30명 이상")
+    # 문서에 적힌 말은 법으로 답한 것으로 치지 않는다. 처음에 통과한 문장은 그대로 두고 순서를 맞춘다.
+    assert result["answer"].split("\n") == [text for text, _ in good] + [document[0]]
+    assert "고용보험에 관한 문장" in model.users[1] and "국민연금, " not in model.users[1].split("앞의 답에서")[1]
+
+
+def test_네_보험을_모두_말했거나_문서를_물었으면_다시_묻지_않는다(insurance_laws, model):
+    model.sentences = [("국민연금, 건강보험, 고용보험, 산재보험에 가입해요.", ["고용보험법 제8조제1항"])]
+    answer_question("4대보험은 꼭 들어야 하나요?", "", "", "30명 이상")
+    assert len(model.users) == 1
+    model.sentences = [("계약서에는 고용보험만 적혀 있어요.", ["계a"])]
+    answer_question("계약서에 4대보험이 어떻게 적혀 있나요?", "", "보험: 고용보험", "30명 이상")
+    assert len(model.users) == 2 and ask.EACH_INSURANCE not in model.users[1]
+
+
+def test_일하는_시간을_묻지_않으면_고용보험의_예외_조항을_주지_않는다(insurance_laws):
+    def given(question):
+        return [law.title for law in ask._collect_laws(question, "30명 이상", [])[0]]
+
+    assert "고용보험법 제10조제1항" not in given("4대보험은 꼭 들어야 하나요?")
+    assert "고용보험법 제10조제1항" in given("알바도 4대보험에 드나요?")
+    assert "고용보험법 제10조제1항" in given("고용보험은 꼭 들어야 하나요?")
 
 
 def test_아내의_출산을_물으면_유산_휴가_조항을_주지_않는다(monkeypatch):
