@@ -1,9 +1,13 @@
+import subprocess
+import sys
+
 import httpx2
 import openai
 import pytest
 
 from rag import index
 from rag.index import IndexProblem, describe, find_problems, open_store, save_chunks
+from tests.conftest import make_chunk
 
 
 def test_저장한_수와_거리_기준을_다시_읽어_확인한다(fake_embeddings, chunks, tmp_path):
@@ -89,3 +93,17 @@ def test_임베딩은_글을_그대로_보내도록_설정한다(monkeypatch):
     for name, value in {"BASE_URL": "https://a.test/v1", "API_KEY": "k", "MODEL": "m"}.items():
         monkeypatch.setenv(f"EMBEDDING_{name}", value)
     assert index.make_embeddings().check_embedding_ctx_length is False
+
+
+def test_여러_스레드가_동시에_처음_열_수_있다(fake_embeddings, tmp_path):
+    save_chunks([make_chunk("가", "내용", 1)], tmp_path / "db")
+    code = (
+        "import sys, threading; from pathlib import Path; from rag import index\n"
+        "index.make_embeddings = lambda: None\n"
+        "wait, done = threading.Barrier(4), []\n"
+        "def run():\n    wait.wait(); index.open_store(Path(sys.argv[1])); done.append(1)\n"
+        "threads = [threading.Thread(target=run) for _ in range(4)]\n"
+        "[t.start() for t in threads]; [t.join() for t in threads]; sys.exit(len(done) != 4)"
+    )
+    # 이 프로세스에서는 이미 열었을 수 있어 새 프로세스에서 처음 연다.
+    assert subprocess.run([sys.executable, "-c", code, str(tmp_path / "db")]).returncode == 0

@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from threading import Lock
 
 from chromadb.config import Settings
 from langchain_chroma import Chroma
@@ -15,6 +16,7 @@ from langchain_openai import OpenAIEmbeddings
 from rag import llm
 
 COLLECTION = "laws"
+_opening = Lock()  # 여러 스레드가 동시에 처음 열면 Chroma가 충돌한다
 DEFAULT_FOLDER = Path(__file__).resolve().parent.parent / "chroma_db" / "laws"
 
 REQUIRED = ("id", "kind", "title", "text", "url")
@@ -96,7 +98,8 @@ def open_store(folder: Path | None = None) -> Chroma:
     folder = folder or store_folder()
     if not (folder / "chroma.sqlite3").exists():
         raise IndexProblem(f"벡터 DB가 없습니다: {folder}")
-    return _open(folder)
+    with _opening:
+        return _open(folder)
 
 
 def save_chunks(chunks: list[dict], folder: Path) -> Chroma:

@@ -114,6 +114,14 @@ def drop_empty(document: str) -> str:
     return "\n".join(clean(line) for line in document.split("\n"))
 
 
+def mark_empty(document: str) -> str:
+    """채우지 않은 빈칸을 [빈칸]으로 바꾼다. 줄 수는 그대로 둔다."""
+    return "\n".join(
+        ",".join(re.sub(r"\s*\[빈칸\]", " [빈칸]", _BLANK.sub("[빈칸]", part)) if _is_empty_part(part) else part for part in line.split(","))
+        for line in document.split("\n")
+    )
+
+
 def _find_original(quote: str, shown: str, document: str) -> str | None:
     """모델에 보여 준 글에서 인용문을 찾아, 같은 자리의 원문 줄을 돌려준다."""
     found = find_in_document(quote, shown)
