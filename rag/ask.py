@@ -6,13 +6,12 @@ app/ai.py가 부르는 answer_question이 있다. 답과 함께 돌려주는 출
 
 import re
 from dataclasses import dataclass
-from threading import Lock
 
 from pydantic import BaseModel
 
 from rag import llm
 from rag.calculate import calculate
-from rag.extract import DOCUMENT_RULE, as_document
+from rag.extract import DOCUMENT_RULE, as_document, mark_empty
 from rag.index import open_store
 from rag.judge import find_wording_problem
 from rag.schema import Source, employees_for
@@ -26,7 +25,7 @@ from rag.scope import (
     find_scope,
     scope_label,
 )
-from rag.search import find_laws
+from rag.search import MINIMUM_WAGE_COUNTED, MINIMUM_WAGE_RATE, find_laws
 
 UNKNOWN_SIZE_WARNING = (
     "회사 규모를 몰라 모든 회사에 적용되는 법으로만 답했어요. 규모를 고르면 더 자세히 답할 수 있어요."
@@ -45,7 +44,12 @@ LARGEST = "30명 이상"  # 규모 때문에 빠진 조항이 있는지 찾을 �
 TOP_K = 5
 MAX_NOT_APPLIED = 2
 LONG_LINE = 150
-_opening = Lock()  # 여러 질문이 동시에 벡터 DB를 처음 열면 충돌한다
+# 제6조제4항만 보고 식대가 빠진다고 답하기 쉽다. 두 조항을 함께 읽어야 맞으므로 답을 정해 둔다.
+_MEAL_IN_MINIMUM = re.compile(
+    r"(식대|식비|밥값|교통비).*최저(임금|시급).*(포함|들어|산입|계산)|최저(임금|시급).*(식대|식비|밥값|교통비).*(포함|들어|산입|계산)"
+)
+MEAL_ANSWER = """매달 돈으로 주는 식대와 교통비는 2024년부터 모두 최저임금 계산에 들어가요.
+식사처럼 돈이 아닌 것으로 주는 것은 들어가지 않아요."""
 
 # 검색만으로는 잘 나오지 않거나 일부만 나오면 틀리기 쉬운 조항. 답은 적지 않고 볼 조항만 적는다.
 ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -83,7 +87,7 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
     (r"퇴직금", tuple(f"{RETIREMENT} 제{n}조제1항" for n in (4, 8, 9))),
     (r"연차", (f"{LABOR} 제60조제1항", f"{LABOR} 제60조제2항")),
     (
-        r"(월급|임금|급여|주급|시급|알바비).*(안 ?[주줘준]|못 ?받|미지급|체불|밀[리려린]|떼[이먹]|주지 ?않)",
+        r"^(?!.*퇴직금).*(월급|임금|급여|주급|시급|알바비).*(안 ?[주줘준]|못 ?받|미지급|체불|밀[리려린]|떼[이먹]|주지 ?않)",
         (f"{LABOR} 제43조제1항", f"{LABOR} 제43조제2항", f"{LABOR} 제107조제1항"),
     ),
 )
@@ -121,7 +125,7 @@ _VERDICT = re.compile(
     r"|한도를 (넘|초과)|초과하고 있|(수정|변경)하는 것이|징역|벌금|과태료|처벌|벌칙"
 )
 # 모델이 자료를 이어 스스로 내린 결론은 자주 틀린다.
-_CONCLUSION = re.compile(r"^(따라서|그러므로|그래서|결론적으로|즉|그 결과)[ ,]|므로|때문에|(내용|조건)이 (돼|되|됩)")
+_CONCLUSION = re.compile(r"^(따라서|그러므로|그래서|결론적으로|즉|그 결과)[ ,]|므로|때문에|(내용|조건)이 (돼|되|됩)|않게 (돼|되|됩)|수도 있|실제 근로관계")
 # 앞 문장을 뺐을 때 혼자 남으면 어색한 이음말과, 무엇을 가리키는지 알 수 없는 말
 _CONNECTIVE = re.compile(r"^(하지만|그러나|그렇지만|다만|단|또한|또|그리고|반면|반면에|더불어|예를 들어|같은 법 (시행령 )?제\S+(에 따라|에 따르면))[ ,]+")
 _POINTS_BACK = re.compile(r"^(이는|이것은|이를|이때|이 경우|이런 경우|이러한 경우|그 경우)[ ,]")
@@ -153,6 +157,7 @@ _SYSTEM = f"""근로계약서에 서명하기 전인 사람의 질문에 쉬운 
 - 채용공고는 근로계약이 아니다. 근로계약에 관한 조항을 공고에 그대로 적용하지 않는다.
 - 조항에 조건이나 "다음 각 호"가 있으면 누구에게나 되는 것처럼 쓰지 않는다. 어떤 조건이 있는지 함께 적는다.
 - 조항의 내용만 옮긴다. "~므로", "따라서"로 이어 새 결론을 만들지 않는다. 기준이 다른 비율이나 금액(예: 월급의 90%와 최저임금의 90%)을 같은 것으로 다루지 않는다.
+- [빈칸]은 아무것도 적지 않은 칸이다. 적혀 있다고 하지 않고 "계약서의 주휴일 칸은 비어 있어요"처럼 쓴다. 다른 내용으로 짐작해 채우지 않는다.
 - 자료에 답이 없으면 sentences를 비운다. 앞으로의 연봉이나 합격처럼 적혀 있지 않은 일은 예측하지 않는다. 자료에 없다는 문장도 만들지 않는다.
 - not_applied: "이 회사에는 적용되지 않는 법령" 가운데 질문한 내용을 바로 정한 것의 번호. 이 법령의 내용은 sentences에 쓰지 않는다.
 - 법을 어겼는지, 문제가 되는지, 기준을 충족하는지 판단하지 않는다. 지켜야 할 기준만 알려 준다. "위법", "위반", "불법", "사기"라는 말과 벌칙은 쓰지 않는다.
@@ -300,6 +305,14 @@ def _is_supported(
         return False
     cited = [laws[ref] for ref in sentence.refs if ref in laws]
     quoted = " ".join(lines[ref] for ref in sentence.refs if ref in lines)
+    # 퇴직금이 월급에 포함됐다는 것은 문서에 적힌 말일 뿐이다. 법과 이어 "따로 받지 않는다"고 결론짓지 않는다.
+    if "퇴직" in text and "포함" in text and (cited or not re.search(r"공고|계약서", text)):
+        return False
+    if "퇴직" in text and re.search(r"않아도 (돼|되|됩|된)|강제하", text):
+        return False
+    # 2024년부터의 비율은 부칙에 있다. 제6조제4항만 보고 쓴 문장은 틀리기 쉽다.
+    if {law.title for law in cited} & {MINIMUM_WAGE_COUNTED, MINIMUM_WAGE_RATE} == {MINIMUM_WAGE_COUNTED}:
+        return False
     source = " ".join([quoted, *(f"{law.title} {law.text}" for law in cited)])
     if not _numbers(text) <= _numbers(f"{source} {question}"):
         return False
@@ -387,15 +400,18 @@ def _write_answer(
         [
             f"이 회사에 적용되는 법령\n{_show({n: f'{law.name}\n{law.text}' for n, law in numbered.items()})}",
             f"이 회사에는 적용되지 않는 법령\n{_show({n: f'{law.name}\n{law.text}' for n, law in skipped.items()})}",
-            as_document("채용공고", hide_personal(_show(documents["posting"]))),
-            as_document("근로계약서", hide_personal(_show(documents["contract"]))),
+            as_document("채용공고", hide_personal(mark_empty(_show(documents["posting"])))),
+            as_document("근로계약서", hide_personal(mark_empty(_show(documents["contract"])))),
             as_document("질문", question),
         ]
     )
     for retry in ("", RETRY):
         reply = llm.ask_json("LLM", _SYSTEM, user + retry, _Reply, think=True)
         for sentence in reply.sentences:
-            sentence.text = re.sub(r"\s*(\[(\d+|[공계][a-z]+)\]|\([공계][a-z]+\)|\(\))", "", sentence.text)
+            sentence.text = re.sub(r"\s*(\(?\[(\d+|[공계][a-z]+)\]\)?|\([공계][a-z]+\)|\(\))", "", sentence.text)
+            sentence.text = re.sub(r"(공고|계약서)의에", r"\1에", sentence.text)  # "계약서의 [계e]에"에서 이름표를 뺀 자리
+            # "네"는 그래도 된다는 판단으로 읽힌다. 뒤의 사실만 남긴다.
+            sentence.text = re.sub(r"^\s*(네|예|아니요|아니오)[,.]\s*", "", sentence.text)
             sentence.text = re.sub(r"니다요(?=\.?$)", "니다", sentence.text.strip())
             # "90% 이하로 줄 수 없다"는 90%도 안 된다는 뜻이 되어 틀린다.
             if "최저임금" in sentence.text:
@@ -435,8 +451,7 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
     company_size가 정해진 값이 아니면 ValueError, 모델이나 벡터 DB를 쓸 수 없으면 그 오류가 난다.
     """
     employees_for(company_size)
-    with _opening:
-        open_store()
+    open_store()
     question = hide_personal(question)
     if company_size == "모름" and _SMALL.search(question):
         company_size = SMALL
@@ -447,6 +462,11 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
         answer, titles = calculated
         laws = [law for law in get_laws(list(titles)) if law.min_employees <= employees]
         return _result(answer, [law.as_source() for law in laws])
+
+    if _MEAL_IN_MINIMUM.search(question):
+        laws = get_laws([MINIMUM_WAGE_COUNTED, MINIMUM_WAGE_RATE])
+        if len(laws) == 2:  # 부칙이 없는 벡터 DB에서는 근거를 보여 줄 수 없다
+            return _result(MEAL_ANSWER, [law.as_source() for law in laws])
 
     always = get_laws([title for words, titles in ALWAYS_READ if re.search(words, question) for title in titles])
     laws, must_tell, others, warning = _collect_laws(question, company_size, always)

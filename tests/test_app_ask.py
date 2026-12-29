@@ -1,4 +1,4 @@
-"""POST /api/ask. 질문에 답하는 함수는 아직 없어 예시 응답과 가짜 함수로 시험한다."""
+"""POST /api/ask. 모델을 부르지 않도록 가짜 함수로 시험한다."""
 import time
 
 import pytest
@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import ai, service
 from app.main import app
+from rag.ask import answer_question
 
 client = TestClient(app)
 CONTRACT = "근로계약서\n식대는 연봉에 포함한다."
@@ -21,20 +22,20 @@ def use(monkeypatch, answer, *sources):
     monkeypatch.setattr(ai, "answer_question", lambda *args: {"answer": answer, "sources": list(sources)})
 
 
-@pytest.mark.parametrize("question, found, kind", [
-    ("휴일도 적어야 하나요?", True, "law"),
-    ("계약서에 식대가 있나요?", True, "contract"),
-    ("내년에 연봉을 얼마나 올려 주나요?", False, None),
-])
-def test_예시_응답은_예시라고_알린다(question, found, kind):
-    data = ask(question=question).json()
-    assert data["found"] is found
-    assert data["example"] is True and "예시" in data["warning"]
-    assert [s["kind"] for s in data["sources"]] == ([kind] if kind else [])
-    assert (data["answer"] is None) is not found
+def test_실제_답변_함수에_연결돼_있다():
+    assert ai.answer_question is answer_question
 
 
-def test_빈_질문과_긴_질문을_안내한다():
+def test_질문과_문서와_회사_규모를_그대로_넘긴다(monkeypatch):
+    seen = []
+    monkeypatch.setattr(ai, "answer_question", lambda *args: seen.append(args) or {"answer": "답이에요.", "sources": [LAW]})
+    data = ask(question=" 식대는요? ", company_size="4명 이하").json()
+    assert seen == [("식대는요?", "식대 별도", CONTRACT, "4명 이하")]
+    assert (data["found"], data["example"]) == (True, False)
+
+
+def test_빈_질문과_긴_질문을_안내한다(monkeypatch):
+    use(monkeypatch, "답이에요.", LAW)
     assert ask(question="  ").json()["error"] == {"code": "empty_question", "message": "질문을 적어 주세요."}
     assert ask(question="가" * 501).json()["error"]["code"] == "question_too_long"
     assert ask(question="가" * 500).status_code == 200

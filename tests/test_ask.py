@@ -11,6 +11,7 @@ from rag.ask import NO_PENALTY, NO_VERDICT, SEE_MORE, SEE_PENALTY, SEE_SOURCES, 
 from rag.index import save_chunks
 from rag.llm import ModelConnectionError
 from rag.schema import SIZE_TO_EMPLOYEES
+from tests.conftest import make_chunk
 
 POSTING = """달빛 빵집 채용
 임금: 월 230만 원
@@ -384,3 +385,56 @@ def test_늘_함께_보는_조항은_적용_규모를_알고_있다():
                 r"(.+) (제\d+조(?:의\d+)?)(?:제(\d+)항)?", name
             ).groups()
             assert ask.find_scope(law_name, article, paragraph and int(paragraph)).min_employees or "시행령" in name
+
+
+@pytest.fixture
+def wage_laws(store, tmp_path, monkeypatch):
+    laws = [
+        ("최저임금법 제6조제4항", "식비의 100분의 7은 산입하지 아니한다"),
+        ("최저임금법 부칙(법률 제15666호) 제2조제2항", "2024년부터는 100분의 0"),
+    ]
+    save_chunks([make_chunk(title, text, 1) for title, text in laws], tmp_path / "wage")
+    monkeypatch.setenv("CHROMA_DIR", str(tmp_path / "wage"))
+
+
+@pytest.mark.parametrize("question", ["식대는 최저임금에 들어가나요?", "최저임금 계산할 때 식대도 포함되나요?"])
+def test_식대와_최저임금은_두_조항으로_정해_둔_답을_한다(wage_laws, model, question):
+    result = answer_question(question, POSTING, CONTRACT, "4명 이하")
+    assert result["answer"] == ask.MEAL_ANSWER and not model.users
+    assert titles(result) == ["최저임금법 제6조제4항", "최저임금법 부칙(법률 제15666호) 제2조제2항"]
+
+
+def test_부칙_없이_식대_비율을_말한_문장은_보여_주지_않는다(wage_laws, model):
+    model.sentences = [("식비의 100분의 7은 빠져요.", ["최저임금법 제6조제4항"])]
+    result = answer_question("식비와 최저임금의 관계를 알려 주세요", POSTING, CONTRACT, "5~29명")
+    assert "빠져요" not in (result["answer"] or "")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("네, 계약서에는 퇴직금이 월급에 포함된다고 적혀 있어요.", "계약서에는"),
+    ("계약서의 ([계d])에 따르면 퇴직금은 월급에 포함돼요.", "계약서에 따르면"),
+])
+def test_네라는_판단과_이름표의_흔적은_지운다(model, text, expected):
+    model.sentences = [(text, ["퇴직금: 월급에 포함"])]
+    result = answer_question("퇴직금을 월급에 포함해서 받아도 되나요?", POSTING, CONTRACT + "\n퇴직금: 월급에 포함", "5~29명")
+    assert result["answer"].startswith(expected)
+
+
+def test_채우지_않은_빈칸은_빈칸이라고_알려_주고_출처는_원문_그대로_둔다(model):
+    line = "근무일: 매주 5일, 주휴일 매주    요일"
+    model.sentences = [("계약서의 주휴일 칸은 비어 있어요.", ["근무일: 매주 5일"])]
+    result = answer_question("쉬는 날이 있나요?", POSTING, f"{CONTRACT}\n{line}", "5~29명")
+    assert "근무일: 매주 5일, 주휴일 [빈칸]" in model.users[0]
+    assert result["sources"][-1]["text"] == line
+
+
+def test_퇴직금이_월급에_포함됐다는_말로_결론을_내리지_않는다(model):
+    law, line = "근로자퇴직급여 보장법 제8조제1항", "퇴직금: 월급에 포함"
+    model.sentences = [
+        ("이미 월급에 포함돼 있으면 퇴직금은 따로 없어요.", [law]),
+        ("퇴직금이 월급에 포함되어 있어 따로 받지 않아요.", [line]),
+        ("계약서에 따르면 퇴직금이 월급에 포함돼 있어 따로 받지 않아도 돼요.", [line]),
+        ("계약서에는 퇴직금이 월급에 포함된다고 적혀 있어요.", [line]),
+    ]
+    result = answer_question("퇴직금을 나중에 따로 못 받나요?", POSTING, f"{CONTRACT}\n{line}", "5~29명")
+    assert result["answer"].split("\n") == ["계약서에는 퇴직금이 월급에 포함된다고 적혀 있어요.", SEE_MORE]
