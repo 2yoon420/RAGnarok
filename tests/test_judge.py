@@ -39,12 +39,12 @@ def test_모델이_빠뜨린_항목은_재확인이다(monkeypatch):
     assert result == {"휴일": "불리", "복지": "재확인"}
 
 
-def test_한쪽에만_있으면_일치가_아니고_양쪽에_있으면_추가가_아니다(monkeypatch):
+def test_한쪽에만_있으면_일치가_아니고_양쪽에_있으면_중립이_아니다(monkeypatch):
     names = ("휴일", "연차", "위약금")
-    said = zip(names, ("일치", "추가", "불리"))
+    said = zip(names, ("일치", "중립", "불리"))
     answers(monkeypatch, {"verdicts": [{"category": c, "status": s} for c, s in said]})
     result = judge_meaning({"휴일": (None, NEW), "연차": (OLD, NEW), "위약금": (None, NEW)})
-    assert result == {"휴일": "추가", "연차": "재확인", "위약금": "불리"}
+    assert result == {"휴일": "중립", "연차": "재확인", "위약금": "불리"}
 
 
 def test_비교할_것이_없으면_모델을_부르지_않는다(monkeypatch):
