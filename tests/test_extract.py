@@ -158,3 +158,49 @@ def test_문서는_자료로만_다루고_자르지_않는다(answer):
 
 def test_문서의_표시는_매번_다르다():
     assert extract.as_document("글", "가") != extract.as_document("글", "가")
+
+
+LEAVE = "제5조(연차) 연차 유급휴가는 법에 따라 부여한다."
+MEAL = "제4조(임금) 연봉 3,400만 원으로 하고, 식대는 연봉에 포함한다."
+
+
+@pytest.mark.parametrize("quote", ["연차 유급휴가는 법에 따라 부여한다.", "법에 따라 부여한다"])
+def test_문장_일부만_인용해도_연차를_휴일로_보지_않는다(answer, quote):
+    answer(("휴일", "법에 따라 부여", quote))
+    found = extract_conditions("근로계약서", f"계약서\n{LEAVE}")
+    assert set(found) == {"연차"} and found["연차"].value == "법에 따라 부여"
+
+
+def test_식대만_적힌_문장은_포괄임금이_아니라_식대다(answer):
+    answer(("포괄임금", "식대는 연봉에 포함", "식대는 연봉에 포함한다."))
+    assert set(extract_conditions("근로계약서", MEAL)) == {"식대"}
+    line = "식대와 연장근로수당은 연봉에 포함한다."
+    answer(("포괄임금", "연장근로수당은 연봉에 포함", line))
+    assert set(extract_conditions("근로계약서", line)) == {"포괄임금"}
+
+
+def test_제대로_뽑은_값을_옮긴_값보다_먼저_쓴다(answer):
+    answer(("포괄임금", "식대는 연봉에 포함한다", "식대는 연봉에 포함한다."), ("식대", "연봉에 포함", "식대는 연봉에 포함한다."))
+    assert extract_conditions("근로계약서", MEAL)["식대"].value == "연봉에 포함"
+
+
+def test_휴일이_함께_적힌_문장은_옮기지_않는다(answer):
+    line = "휴일/휴가: 주휴일 유급 보장, 연차 제공"
+    answer(("휴일", "주휴일 유급 보장", "주휴일 유급 보장"))
+    assert set(extract_conditions("채용공고", line)) == {"휴일"}
+
+
+def test_근로시간_줄의_일하는_날은_휴일이_아니다(answer):
+    line = "제3조(근로시간) 주 5일(월~금) 09:00~18:00, 휴게 12:00~13:00"
+    answer(("휴일", "주 5일(월~금)", "주 5일(월~금)"))
+    assert extract_conditions("근로계약서", line) == {}
+    answer(("휴일", "매주 일요일, 근로자의 날", "매주 일요일, 근로자의 날"))
+    assert set(extract_conditions("근로계약서", "제6조\n매주 일요일, 근로자의 날")) == {"휴일"}
+
+
+def test_지원_자격은_업무내용이_아니다(answer):
+    posting = "[자격요건]\n- Python 개발 경험\n- SQL 활용 능력\n[하는 일]\n- 서버 개발"
+    answer(("업무내용", "Python 개발", "- Python 개발 경험\n- SQL 활용 능력"))
+    assert extract_conditions("채용공고", posting) == {}
+    answer(("업무내용", "서버 개발", "- 서버 개발"))
+    assert set(extract_conditions("채용공고", posting)) == {"업무내용"}
