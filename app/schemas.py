@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from rag.schema import CompanySize, CompareResult
+from rag.schema import CompanySize, CompareItem, CompareResult
 
 ResumeStatus = Literal["안 보임", "보완", "충족"]
 
@@ -33,9 +33,14 @@ class ResumeRequest(_Base):
     resume: str
 
 
-# 서버 → 화면. example이 True면 넣은 문서를 비교한 결과가 아니라 예시다.
+# 서버 → 화면
+class CompareResponseItem(CompareItem):
+    sources_failed: bool = False  # True면 근거가 없는 것이 아니라 법령 검색에 실패했을 수 있다
+
+
 class CompareResponse(CompareResult):
-    example: bool = False
+    items: list[CompareResponseItem]
+    example: bool = False  # True면 넣은 문서를 비교한 결과가 아니라 예시다
 
 
 class AskSource(_Base):

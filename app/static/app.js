@@ -284,7 +284,7 @@ function pieces(text, from, to, marks, onMark) {
 function findMarks(text, items, key) {
   const marks = [];
   for (const item of items) {
-    if (look(item.status).tone === "plain" || !item[key]) continue; // 같은 조건은 칠하지 않는다
+    if (look(item.status).tone === "plain" || !item[key]) continue; // 일치와 중립은 칠하지 않는다
     const from = text.indexOf(item[key]), to = from + item[key].length;
     if (from >= 0 && !marks.some((m) => from < m.to && to > m.from)) marks.push({ from, to, item });
   }

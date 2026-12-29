@@ -1,7 +1,9 @@
 from fastapi.testclient import TestClient
 
+from app import ai
 from app.checks import has_quote
 from app.main import app
+from rag.schema import make_result
 
 client = TestClient(app)
 
@@ -11,7 +13,8 @@ def test_서버_상태와_docs():
     assert client.get("/docs").status_code == 200
 
 
-def test_예시_문서를_그대로_비교에_쓸_수_있다():
+def test_예시_문서를_그대로_비교에_쓸_수_있다(monkeypatch):
+    monkeypatch.setattr(ai, "compare_contract", lambda *args: make_result([]).model_dump())
     sample = client.get("/api/sample").json()
     assert set(sample) == {"posting", "contract", "resume", "company_size"}
     body = {key: sample[key] for key in ("posting", "contract", "company_size")}

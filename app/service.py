@@ -7,9 +7,9 @@ from typing import get_args
 from app import ai
 from app.checks import has_banned_word, has_quote
 from app.errors import ApiError
-from app.schemas import (Answer, AskRequest, AskResponse, CompareRequest, CompareResponse, ResumeRequest,
-                         ResumeResponse, ResumeResult, ResumeStatus)
-from rag.schema import CompareItem, CompareResult, count_checks, count_statuses
+from app.schemas import (Answer, AskRequest, AskResponse, CompareRequest, CompareResponse, CompareResponseItem,
+                         ResumeRequest, ResumeResponse, ResumeResult, ResumeStatus)
+from rag.schema import CHECK_STATUSES, CompareItem, CompareResult, count_checks, count_statuses
 
 log = logging.getLogger("app")
 
@@ -40,13 +40,19 @@ def _check_documents(**documents: str) -> None:
 
 
 async def _call(function: Callable, *args: str, model: type, failed: tuple, timeout: tuple):
-    """AI 함수를 부르고 형식을 확인한다. 실패하면 로그에 오류의 종류만 남긴다."""
+    """AI 함수를 부르고 형식을 확인한다. 실패하면 로그에 오류의 종류만 남긴다.
+
+    설정 오류는 고칠 수 있게 내용도 남긴다. rag/llm.py가 변수 이름만 적고 값은 넣지 않는다.
+    """
     try:
         result = await asyncio.wait_for(asyncio.to_thread(function, *args), TIMEOUT_SECONDS)
         return model.model_validate(result)
     except TimeoutError:
         log.warning("AI 응답 시간 초과: %s", failed[0])
         raise ApiError(504, *timeout) from None
+    except ai.ModelConfigError as exc:
+        log.warning("AI 설정 오류: %s, %s", failed[0], exc)
+        raise ApiError(503, *failed) from None
     except Exception as exc:
         log.warning("AI 호출 실패: %s, %s", failed[0], type(exc).__name__)
         raise ApiError(503, *failed) from None
@@ -76,14 +82,13 @@ async def compare(req: CompareRequest) -> CompareResponse:
     _check_documents(posting=req.posting, contract=req.contract)
     result: CompareResult = await _call(ai.compare_contract, req.posting, req.contract, req.company_size,
                                         model=CompareResult, failed=COMPARE_FAILED, timeout=COMPARE_TIMEOUT)
-    example = ai.is_example(result.warning)
-    items = result.items
-    if not example:  # 예시의 인용문은 넣은 문서에 없는 것이 당연하다
-        items = [_check_item(item, req.posting, req.contract) for item in items]
-    items = [_soften_item(item) for item in items]
+    items = [_soften_item(_check_item(item, req.posting, req.contract)) for item in result.items]
+    search_failed = ai.SEARCH_FAILED_WARNING in (result.warning or "")
+    items = [CompareResponseItem(**item.model_dump(), sources_failed=search_failed and not item.sources
+                                 and item.status in CHECK_STATUSES) for item in items]
     counts = count_statuses(items)
     return CompareResponse(mode=result.mode, warning=result.warning, check_count=count_checks(counts), counts=counts,
-                           suggestions=result.suggestions, items=items, example=example)
+                           suggestions=result.suggestions, items=items)
 
 
 async def ask(req: AskRequest) -> AskResponse:
