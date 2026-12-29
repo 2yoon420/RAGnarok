@@ -90,18 +90,29 @@ def compare_pay(posting: str, contract: str) -> str | None:
     return _by_order(first[1], second[1], more_is_better=True)
 
 
+_ALLOWANCE = r"식대|식비|점심값|중식|교통비|통신비|수당|계발비|지원금"
+
+
+def _allowances(text: str) -> set[str]:
+    """수당의 이름. 이름 없이 금액만 있으면 항목 이름인 식대로 본다."""
+    found = re.findall(_ALLOWANCE, text)
+    return {"식대" if kind in ("식비", "점심값", "중식") else kind for kind in found} or {"식대"}
+
+
+def lacks_allowance(posting: str, contract: str, contract_quote: str | None = None) -> bool:
+    """공고에서 준다고 한 수당 가운데 계약서에 없는 것이 있는가."""
+    if contract_quote and not re.search(_ALLOWANCE, contract):
+        contract = contract_quote  # 값에 이름이 없으면 원문 문장에서 찾는다
+    return not _allowances(posting) <= _allowances(contract)
+
+
 def compare_allowance(posting: str, contract: str) -> str | None:
     """같은 이름의 수당 하나씩을 금액으로 비교한다. 여러 개이거나 이름이 다르면 None."""
-
-    def kinds(text: str) -> set[str]:
-        found = re.findall(r"식대|식비|점심값|중식|교통비|통신비|수당|계발비|지원금", text)
-        return {"식대" if kind in ("식비", "점심값", "중식") else kind for kind in found}
 
     first, second = _pay(posting), _pay(contract)
     if first is None or second is None or first[0] != second[0]:
         return None
-    # 항목 이름이 식대라 이름을 생략하고 금액만 뽑기도 한다.
-    names = (kinds(posting) or {"식대"}), (kinds(contract) or {"식대"})
+    names = _allowances(posting), _allowances(contract)
     if names[0] != names[1] or len(names[0]) != 1:
         return None
     if any("포함" in text for text in (posting, contract)):
@@ -229,6 +240,13 @@ COMPARERS = {
     "휴게시간": compare_break,
     "연차": compare_leave,
 }
+
+
+def with_pay_unit(value: str, quote: str | None) -> str:
+    """값에 금액만 있고 월급인지 시급인지 없으면, 그 기준이 적힌 원문 문장을 쓴다."""
+    if quote and _AMOUNT.search(value) and not any(re.search(p, value + " ") for _, p in _PAY_UNITS):
+        return quote
+    return value
 
 
 def compare_numbers(category: str, posting: str, contract: str) -> str | None:

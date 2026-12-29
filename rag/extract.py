@@ -22,11 +22,12 @@ GUIDE: dict[str, str] = {
     "수습급여": "수습 기간에 주는 임금의 비율이나 금액",
     "임금": "월급, 연봉, 시급의 금액과 기준",
     "포괄임금": "연장, 야간, 휴일 수당을 임금에 포함한다는 내용이나 고정 연장수당",
-    "임금 지급방법": "임금을 주는 날과 계좌 이체 같은 방법",
-    "식대": "식대, 교통비, 통신비처럼 임금과 따로 주는 수당과 식사 제공. 여러 개면 모두 적는다",
+    "임금 지급방법": "임금을 주는 날과, 계좌 이체 같은 방법. 둘 다 있으면 모두 적는다",
+    "식대": "수당과 식사 제공. 식대, 교통비, 통신비처럼 임금과 따로 주는 돈은 이름이 식대가 아니어도 "
+    "모두 여기에 넣고, 이름과 금액을 함께 적는다",
     "근로시간": "일하는 요일, 시작과 끝 시각, 하루나 한 주의 시간",
     "휴게시간": "일하는 도중에 쉬는 시간",
-    "휴일": "주휴일, 공휴일처럼 쉬는 날",
+    "휴일": "주휴일, 공휴일처럼 쉬는 날. 일하는 날만 적혀 있으면 넣지 않는다",
     "연차": "연차 유급휴가",
     "육아휴직": "육아휴직, 출산휴가",
     "근무 장소": "일하는 곳",
@@ -36,6 +37,23 @@ GUIDE: dict[str, str] = {
     "퇴직금": "퇴직금, 퇴직연금과 주는 방법",
     "4대보험": "고용보험, 산재보험, 국민연금, 건강보험 가입",
 }
+
+# 고르는 칸: "있음 (   ), 없음 ( ○ )"
+_OPTION = re.compile(r"[^,()\n:]+?\s*\(\s*([○OoVv✓✔●■]?)\s*\)\s*,?")
+
+# 계약서 양식에서 항목의 제목으로만 쓰는 말
+_LABELS = ("연차유급휴가", "유급휴가", "사회보험", "퇴직급여", "주휴일", "지급방법", "적용여부")
+
+# 이 항목의 조건이라면 반드시 나오는 말. 다른 내용을 이 항목으로 잘못 뽑은 것을 거른다.
+_MUST_MENTION = {
+    "연차": r"연차|휴가",
+    "육아휴직": r"육아|출산",
+    "퇴직금": r"퇴직",
+    "4대보험": r"보험|연금",
+}
+
+# "임금지급일 : 매월 25일"처럼 지급 방법과 다른 줄에 적힌 지급일
+_PAYDAY = re.compile(r"(?:임금|급여|월급)\s*(?:지급일|날|일)\s*:\s*([^\n]*\d+\s*일[^\n]*|[^\n]*말일[^\n]*)")
 
 # 양식의 빈칸: "(   )", "____", "매주    요일", "   원"
 _BLANK = re.compile(
@@ -74,6 +92,72 @@ def find_in_document(quote: str, document: str) -> str | None:
     return match[0] if match else None
 
 
+def _is_empty_part(part: str) -> bool:
+    """빈칸과 항목 이름만 있는 부분인가. 예: "주휴일 매주    요일" """
+    if not _BLANK.search(part):
+        return False
+    left = re.sub(r"[^가-힣A-Za-z\d○●✓✔■]", "", _BLANK.sub("", part))
+    for name in (*_LABELS, *(name.replace(" ", "") for name in CATEGORIES)):
+        left = left.replace(name, "")
+    return len(left) < 2
+
+
+def drop_empty(document: str) -> str:
+    """양식에서 표시하지 않은 칸과 채우지 않은 빈칸을 뺀다. 줄 수는 그대로 둔다."""
+
+    def clean(line: str) -> str:
+        checked = [bool(option[1]) for option in _OPTION.finditer(line)]
+        if any(checked) and not all(checked):
+            line = _OPTION.sub(lambda option: option[0] if option[1] else "", line)
+        return ",".join(part for part in line.split(",") if not _is_empty_part(part))
+
+    return "\n".join(clean(line) for line in document.split("\n"))
+
+
+def _find_original(quote: str, shown: str, document: str) -> str | None:
+    """모델에 보여 준 글에서 인용문을 찾아, 같은 자리의 원문 줄을 돌려준다."""
+    found = find_in_document(quote, shown)
+    if found is None:
+        return None
+    first = shown.count("\n", 0, shown.index(found))
+    lines = document.split("\n")[first : first + found.count("\n") + 1]
+    return "\n".join(lines).strip()
+
+
+def _add_payday(value: str, document: str) -> str:
+    """지급 방법만 뽑혔으면 지급일을 앞에 붙인다. 빠뜨리면 지급일이 달라도 알 수 없다."""
+    payday = _PAYDAY.search(document)
+    if payday is None or re.search(r"\d+\s*일|말일", value):
+        return value
+    return f"{payday[1].strip()}, {value}"
+
+
+def is_label_only(value: str) -> bool:
+    """내용 없이 항목의 제목만 있는가. 예: "7. 연차유급휴가" 아래가 비어 있는 양식"""
+    left = re.sub(r"[^가-힣A-Za-z\d]|^\s*\d+\s*\.", "", value)
+    for name in (*_LABELS, *(name.replace(" ", "") for name in CATEGORIES)):
+        left = left.replace(name, "")
+    return not left
+
+
+def find_line(value: str, document: str) -> str | None:
+    """값이 원문에 그대로 한 번만 있으면 그 줄을 돌려준다.
+
+    모델이 문장 가운데를 건너뛰고 인용하면 인용문을 찾을 수 없다. 이때 원문에서 직접 고른다.
+    짧은 값은 다른 내용과 우연히 같을 수 있어 찾지 않는다.
+    """
+    for piece in (value, *re.split(r"[,/\n]", value)):
+        letters = [re.escape(letter) for letter in piece if not letter.isspace()]
+        if len(letters) < 6:
+            continue
+        found = list(re.finditer(r"[^\S\n]*".join(letters), document))
+        if len(found) == 1:
+            start = document.rfind("\n", 0, found[0].start()) + 1
+            end = document.find("\n", found[0].end())
+            return document[start : end if end >= 0 else None].strip()
+    return None
+
+
 def is_written(value: str, document: str) -> bool:
     """값에 쓰인 낱말과 숫자가 모두 원문에 있는가. 모델이 덧붙이거나 바꿔 쓴 말을 찾는다."""
     plain = re.sub(r"\s", "", document)
@@ -82,6 +166,8 @@ def is_written(value: str, document: str) -> bool:
 
 def is_blank(value: str, quote: str) -> bool:
     """양식의 빈칸이라 내용이 적히지 않았는가."""
+    if _is_empty_part(value):
+        return True
     if not _BLANK.search(quote):
         return False
     written = re.sub(r"\s", "", _BLANK.sub("", quote))
@@ -111,8 +197,9 @@ def extract_conditions(
         "- quote에는 근거가 되는 문장 하나를 문서에서 글자 그대로 옮긴다."
     )
     # 30B는 추론을 꺼도 뽑은 결과가 같고 두 배 빨랐다. 120b는 추론을 켜야 답이 끝없이 길어지지 않았다.
+    shown = drop_empty(document)
     answer = llm.ask_json(
-        task, system, as_document(kind, document), _Extraction, think=task == "LLM"
+        task, system, as_document(kind, shown), _Extraction, think=task == "LLM"
     )
     found: dict[str, Condition] = {}
     for item in answer.conditions:
@@ -121,10 +208,30 @@ def extract_conditions(
             continue
         if not value or value.lower() in ("null", "없음", "-"):
             continue
-        quote = find_in_document(item.quote, document)
+        quote = (
+            find_in_document(item.quote, document)
+            or _find_original(item.quote, shown, document)
+            or find_line(value, document)
+        )
         if is_blank(value, quote or item.quote):
             continue
-        if not is_written(value, document):
+        # 공고의 "4대보험, 퇴직금"은 준다는 뜻이지만, 계약서의 제목은 내용이 아니다.
+        if kind == "근로계약서" and is_label_only(value):
+            continue
+        if item.category == "휴일" and "근무" in value and not re.search(r"휴|쉬|쉰", value):
+            continue  # 일하는 날만 적힌 것은 휴일이 아니다
+        if item.category == "휴일" and re.search(r"연차|휴가", quote or "") and not re.search(
+            r"휴일|휴무|쉬|쉰", quote or ""
+        ):
+            continue  # 연차 문장을 휴일로 뽑은 것
+        if item.category == "임금 지급방법":
+            value = _add_payday(value, shown)
+        written = is_written(value, document)
+        must = _MUST_MENTION.get(item.category)
+        # 모델이 지어낸 값에 이 말이 들어 있을 수 있으므로, 원문에 있는 글에서만 찾는다.
+        if must and quote and not re.search(must, f"{quote} {value if written else ''}"):
+            continue
+        if not written:
             # 모델이 고쳐 쓴 값은 쓰지 않는다. 원문 문장도 없으면 비교할 때 재확인이 된다.
             value = quote or value
         found[item.category] = Condition(value, quote)

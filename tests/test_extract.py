@@ -42,6 +42,7 @@ def test_값에_원문에_없는_말이_있는지_안다():
         ("매주", "쉬는 날: 매주    요일", True),
         ("휴게시간", "휴게시간 (      )", True),
         ("월급", "월급 : ____ 원", True),
+        ("휴일 매주 요일", "근무와 휴일 : 화요일부터 근무, 휴일 매주    요일", True),
         ("일요일", "쉬는 날: 매주 일요일", False),
         ("210만 원", "월급 210만 원 ( )", False),
     ],
@@ -53,20 +54,90 @@ def test_양식의_빈칸은_적히지_않은_것으로_본다(value, quote, bla
 def test_뽑은_조건을_확인하고_없는_항목은_뺀다(answer):
     answer(
         ("근무 장소", "바닷가 2호점", "일하는 곳: 바닷가 2호점"),
-        ("임금", "월급 210만 원", "월급은 210만 원으로 정한다"),
+        ("임금", "월급 250만 원", "월급은 250만 원으로 정한다"),
         ("휴일", "매주 요일", "쉬는 날: 매주    요일"),
         ("연차", "없음", ""),
         ("근무 장소", "두 번째 답", "두 번째 답"),
     )
     assert extract_conditions("근로계약서", DOCUMENT) == {
         "근무 장소": Condition("바닷가 2호점", "일하는 곳: 바닷가\n  2호점"),
-        "임금": Condition("월급 210만 원", None),  # 지어낸 인용문
+        "임금": Condition("월급 250만 원", None),  # 지어낸 인용문
     }
 
 
 def test_모델이_바꿔_쓴_값은_원문_문장으로_바꾼다(answer):
     answer(("임금", "월급 2,100,000원", "월급 210만 원을 준다."))
     assert extract_conditions("근로계약서", DOCUMENT)["임금"].value == "월급 210만 원을 준다."
+
+
+def test_가운데를_건너뛴_인용문은_값이_있는_줄로_바꾼다(answer):
+    document = "- 주는 방법: 손에 직접(  ), 일하는 사람 통장으로 보냄(O)\n- 끝"
+    answer(("임금 지급방법", "일하는 사람 통장으로 보냄", "주는 방법: 일하는 사람 통장으로 보냄(O)"))
+    found = extract_conditions("근로계약서", document)["임금 지급방법"]
+    assert found.quote == "- 주는 방법: 손에 직접(  ), 일하는 사람 통장으로 보냄(O)"
+
+
+def test_여러_번_나오거나_짧은_값으로는_줄을_고르지_않는다():
+    assert extract.find_line("언덕 위의 작은 집", "언덕 위의 작은 집\n언덕 위의 작은 집") is None
+    assert extract.find_line("가입", "모임에 가입") is None
+
+
+def test_관련_없는_내용을_보험으로_뽑으면_버린다(answer):
+    document = "일하는 사람 수: 12명\n산재보험에 가입한다."
+    answer(("4대보험", "12명", "일하는 사람 수: 12명"))
+    assert extract_conditions("채용공고", document) == {}
+    answer(("4대보험", "4대보험 가입", "일하는 사람 수: 12명"))  # 값을 지어낸 경우
+    assert extract_conditions("채용공고", document) == {}
+    answer(("4대보험", "산재보험에 가입", "산재보험에 가입한다."))
+    assert "4대보험" in extract_conditions("채용공고", document)
+
+
+def test_표시하지_않은_칸은_모델에_보여_주지_않고_인용은_원문_줄로_한다(answer):
+    document = "계약\n- 선물 : 있음 (   ), 없음 ( ○ )\n- 옷 : 있음 ( ○ ), 없음 (   )\n- 모자 (  )"
+    sent = answer(("복지", "선물 : 없음", "- 선물 : 없음 ( ○ )"))
+    found = extract_conditions("근로계약서", document)["복지"]
+    assert found == Condition("선물 : 없음", "- 선물 : 있음 (   ), 없음 ( ○ )")
+    shown = sent["user"].split("\n")
+    assert "있음" not in shown[2] and "없음" in shown[2]
+    assert "있음" in shown[3] and "없음" not in shown[3]
+    assert shown[4] == "- 모자 (  )"  # 고른 칸이 없으면 그대로 둔다
+
+
+def test_채우지_않은_빈칸은_모델에_보여_주지_않는다():
+    line = "근무와 휴일 : 화요일부터 나흘 근무, 주휴일 매주    요일"
+    assert extract.drop_empty(line) == "근무와 휴일 : 화요일부터 나흘 근무"
+    for kept in ("월급 1,900,000원, 주휴일 매주 월요일", "휴게시간 (12:00~13:00)", "가, 나\n다"):
+        assert extract.drop_empty(kept) == kept
+
+
+def test_일하는_날만_적힌_것은_휴일이_아니다(answer):
+    document = "근무와 휴일 : 화요일부터 나흘 근무\n휴일 : 화, 수요일"
+    answer(("휴일", "화요일부터 나흘 근무", "근무와 휴일 : 화요일부터 나흘 근무"))
+    assert extract_conditions("근로계약서", document) == {}
+    answer(("휴일", "화, 수요일", "휴일 : 화, 수요일"))
+    assert extract_conditions("근로계약서", document)["휴일"].value == "화, 수요일"
+
+
+def test_연차_문장을_휴일로_뽑으면_버린다(answer):
+    document = "연차 유급휴가는 법에 따른다."
+    answer(("휴일", "법에 따른다", document), ("연차", "법에 따른다", document))
+    assert list(extract_conditions("근로계약서", document)) == ["연차"]
+
+
+def test_다른_줄에_적힌_지급일을_함께_비교한다(answer):
+    document = "급여일 : 매월 7일\n방법 : 통장으로 보냄"
+    answer(("임금 지급방법", "통장으로 보냄", "방법 : 통장으로 보냄"))
+    found = extract_conditions("근로계약서", document)["임금 지급방법"]
+    assert found.value == "매월 7일, 통장으로 보냄"
+    answer(("임금 지급방법", "매월 7일 통장으로 보냄", "방법 : 통장으로 보냄"))
+    assert extract_conditions("근로계약서", document)["임금 지급방법"].value.count("7일") == 1
+
+
+def test_제목만_있는_항목은_계약서에서만_없는_것으로_본다(answer):
+    document = "7. 연차유급휴가\n-\n8. 끝"
+    answer(("연차", "연차유급휴가", "연차유급휴가"))
+    assert extract_conditions("근로계약서", document) == {}
+    assert "연차" in extract_conditions("채용공고", "혜택: 연차유급휴가")
 
 
 def test_요청한_항목만_받는다(answer):
