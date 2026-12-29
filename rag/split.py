@@ -7,6 +7,7 @@ import json
 import re
 import sys
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 
 from rag.scope import find_scope, is_known_law
@@ -18,6 +19,23 @@ _START = re.compile(rf"^(?:\[(?P<law>[^\]\n]+)\] )?(?P<article>{ARTICLE})(?P<aft
 _END = re.compile(rf"^(?:(?:\[[^\]\n]+\] )?{ARTICLE}(?:\(| 삭제)|제\d+(?:장|절|관)(?:의\d+)?\s|## )", re.M)
 # 줄의 처음이나 조문 제목 바로 뒤의 ①만 항의 시작이다. 문장 안의 ①은 아니다.
 _PARAGRAPH = re.compile(rf"(?:^|(?<=\) )|(?<=\)))[①-⑳]", re.M)
+
+# 법제처 본문은 효력이 끝난 조문도 남겨 두고 이 표시만 단다.
+# "이 조 제1호의 개정규정 중 …에 관한 부분"처럼 일부만 끝난 것은 해당하지 않는다.
+_EXPIRY = re.compile(
+    rf"\) (?P<parts>{ARTICLE}(?:제\d+항)?(?:, ?{ARTICLE}(?:제\d+항)?)*)의 개정규정은 [^\]]*?"
+    r"(?P<y>\d{4})년 (?P<m>\d+)월 (?P<d>\d+)일까지 유효함\]"
+)
+
+
+def _expired(text: str) -> set[str]:
+    """효력이 끝난 조나 항의 이름. 예: {"제16조"}, {"제53조제3항", "제53조제6항"}"""
+    return {
+        part
+        for match in _EXPIRY.finditer(text)
+        if date(int(match["y"]), int(match["m"]), int(match["d"])) < date.today()
+        for part in re.split(", ?", match["parts"])
+    }
 
 
 def _split_paragraphs(text: str) -> list[tuple[int | None, str]]:
@@ -41,7 +59,7 @@ def _date(text: str) -> str | None:
 
 
 def split_law(content: str) -> Iterator[dict]:
-    """파일 하나를 조각으로 나눈다. 삭제된 조문은 뺀다."""
+    """파일 하나를 조각으로 나눈다. 삭제됐거나 효력이 끝난 조문은 뺀다."""
     file_law = content.split("\n", 1)[0].removeprefix("#").strip()
     for match in _START.finditer(content):
         if match["after"] != "(":
@@ -54,7 +72,10 @@ def split_law(content: str) -> Iterator[dict]:
         law = match["law"] or file_law
         heading = re.match(rf"{ARTICLE}\(([^)]*)\)", text)
         url = re.search(r"출처: (\S+)", header)
+        expired = _expired(text)
         for paragraph, part in _split_paragraphs(text):
+            if {match["article"], f"{match['article']}제{paragraph}항"} & expired:
+                continue
             if re.match(r"[①-⑳] ?삭제( <|$)", part):
                 continue
             title = f"{law} {match['article']}" + (f"제{paragraph}항" if paragraph else "")
