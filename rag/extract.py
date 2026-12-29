@@ -52,6 +52,12 @@ _MUST_MENTION = {
     "4대보험": r"보험|연금",
 }
 
+# 다른 항목으로 잘못 넣은 문장. (뽑은 항목, 문장에 있는 말, 있으면 그대로 두는 말, 맞는 항목)
+_MISFILED = (
+    ("휴일", r"연차", r"휴일|휴무|쉬|쉰", "연차"),
+    ("포괄임금", r"식대|식비|교통비|통신비", r"포괄|연장|야간|휴일|초과|시간\s*외|고정|수당", "식대"),
+)
+
 # "임금지급일 : 매월 25일"처럼 지급 방법과 다른 줄에 적힌 지급일
 _PAYDAY = re.compile(r"(?:임금|급여|월급)\s*(?:지급일|날|일)\s*:\s*([^\n]*\d+\s*일[^\n]*|[^\n]*말일[^\n]*)")
 
@@ -140,6 +146,28 @@ def _add_payday(value: str, document: str) -> str:
     return f"{payday[1].strip()}, {value}"
 
 
+def _whole_line(quote: str, document: str) -> str:
+    """인용문이 있는 줄 전체. 모델이 "근로기준법에 따라 부여"처럼 일부만 옮기면 무엇에 관한 문장인지 알 수 없다."""
+    found = find_in_document(quote, document)
+    if found is None:
+        return quote
+    start = document.index(found)
+    end = document.find("\n", start + len(found))
+    return document[document.rfind("\n", 0, start) + 1 : end if end >= 0 else None]
+
+
+def _right_category(category: str, quote: str, document: str) -> str:
+    """문장을 보고 잘못 넣은 항목을 바로잡는다."""
+    for wrong, about, keep, right in _MISFILED:
+        if category != wrong or re.search(keep, quote):
+            continue
+        # 인용문에 없으면 줄 전체를 본다. 한 줄에 여러 조건이 있으면 잘못 옮길 수 있어 먼저 인용문을 본다.
+        line = quote if re.search(about, quote) else _whole_line(quote, document)
+        if re.search(about, line) and not re.search(keep, line):
+            return right
+    return category
+
+
 def is_label_only(value: str) -> bool:
     """내용 없이 항목의 제목만 있는가. 예: "7. 연차유급휴가" 아래가 비어 있는 양식"""
     left = re.sub(r"[^가-힣A-Za-z\d]|^\s*\d+\s*\.", "", value)
@@ -209,10 +237,12 @@ def extract_conditions(
     answer = llm.ask_json(
         task, system, as_document(kind, shown), _Extraction, think=task == "LLM"
     )
+    placed = [(_right_category(item.category, item.quote, document), item) for item in answer.conditions]
+    placed.sort(key=lambda pair: pair[0] != pair[1].category)  # 모델이 제대로 넣은 것을 먼저 쓴다
     found: dict[str, Condition] = {}
-    for item in answer.conditions:
+    for category, item in placed:
         value = item.value.strip()
-        if item.category not in categories or item.category in found:
+        if category not in categories or category in found:
             continue
         if not value or value.lower() in ("null", "없음", "-"):
             continue
@@ -226,21 +256,24 @@ def extract_conditions(
         # 공고의 "4대보험, 퇴직금"은 준다는 뜻이지만, 계약서의 제목은 내용이 아니다.
         if kind == "근로계약서" and is_label_only(value):
             continue
-        if item.category == "휴일" and "근무" in value and not re.search(r"휴|쉬|쉰", value):
+        if category == "휴일" and "근무" in value and not re.search(r"휴|쉬|쉰", value):
             continue  # 일하는 날만 적힌 것은 휴일이 아니다
-        if item.category == "휴일" and re.search(r"연차|휴가", quote or "") and not re.search(
-            r"휴일|휴무|쉬|쉰", quote or ""
-        ):
-            continue  # 연차 문장을 휴일로 뽑은 것
-        if item.category == "임금 지급방법":
+        line = _whole_line(quote, document) if quote else item.quote
+        if category == "휴일" and re.search(
+            r"연차|휴가|(근무|근로)\s*(시간|일(?!요))", line
+        ) and not re.search(r"휴일|휴무|쉬|쉰", line):
+            continue  # 연차나 일하는 날의 문장을 휴일로 뽑은 것
+        if category == "업무내용" and re.search(r"(경험|능력|자격증)\s*$", line) and "업무" not in line:
+            continue  # 지원 자격을 맡는 일로 뽑은 것
+        if category == "임금 지급방법":
             value = _add_payday(value, shown)
         written = is_written(value, document)
-        must = _MUST_MENTION.get(item.category)
+        must = _MUST_MENTION.get(category)
         # 모델이 지어낸 값에 이 말이 들어 있을 수 있으므로, 원문에 있는 글에서만 찾는다.
-        if must and quote and not re.search(must, f"{quote} {value if written else ''}"):
+        if must and quote and not re.search(must, f"{line} {value if written else ''}"):
             continue
         if not written:
             # 모델이 고쳐 쓴 값은 쓰지 않는다. 원문 문장도 없으면 비교할 때 재확인이 된다.
             value = quote or value
-        found[item.category] = Condition(value, quote)
+        found[category] = Condition(value, quote)
     return found
