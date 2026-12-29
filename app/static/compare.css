@@ -1,0 +1,63 @@
+/* 비교 결과 화면(계약서, 자소서). 팀의 시연 화면에서 가져온 모양이다. */
+.k-bad { --color: #a01522; --bg: #ffd3d0; }
+.k-yellow { --color: #665000; --bg: #fff09c; }
+.k-info { --color: #1e4d8c; --bg: #dbe9fb; }
+.k-good { --color: #0b5a36; --bg: #c4f2d6; }
+.k-plain { --color: #55625a; --bg: #e9ecea; }
+
+#compare { overflow-wrap: anywhere; }
+#compare .panel { padding: 20px; margin-bottom: 28px; border-radius: 6px; background: #fff; }
+#cmp-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+#cmp-kinds button { padding: 3px 14px; border: 1px solid var(--color); border-radius: 99px; color: var(--color); background: var(--bg); font-weight: 700; cursor: pointer; }
+#cmp-kinds button:disabled { border-color: #c9d1cb; color: #55625a; background: #e9ecea; cursor: not-allowed; }
+#cmp-kinds button[aria-pressed="true"] { color: #fff; background: var(--color); }
+#cmp-docs, #cmp-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+#cmp-docs header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 14px 0 6px; }
+.cmp-doc { max-height: 40vh; overflow-y: auto; padding: 12px 14px; border: 1px solid #c9d1cb; border-radius: 5px; background: #f1f4f1; font-size: 15px; line-height: 1.9; white-space: pre-wrap; }
+.cmp-notes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 15px; }
+
+.cmp-mark { padding: 2px 3px; border-bottom: 2px solid var(--color); color: var(--color); background: var(--bg); cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.cmp-mark::before { content: attr(data-kind); margin-right: 5px; padding: 0 5px; border-radius: 3px; color: #fff; background: var(--color); font-size: 12px; font-weight: 700; }
+.cmp-mark[aria-pressed="true"] { outline: 2px solid var(--color); outline-offset: 1px; font-weight: 700; }
+.cmp-mark.dim { border-bottom-style: dotted; color: #55625a; background: transparent; }
+.cmp-mark.dim::before { color: #55625a; background: #e9ecea; }
+
+#cmp-columns { margin-bottom: 28px; align-items: stretch; }
+/* 긴 카드 목록을 내려도 설명이 옆에 따라온다. 아래쪽은 말풍선 버튼 자리로 비워 둔다 */
+#cmp-detail { position: sticky; top: 16px; max-height: calc(100vh - 120px); overflow-y: auto; scroll-margin: 16px 0 104px; }
+.cmp-guide { display: grid; place-items: center; min-height: 260px; margin: 0; padding: 24px; border: 1px dashed #c9d1cb; border-radius: 6px; color: #55625a; font-size: 16px; text-align: center; }
+.small-only { display: none; }
+#cmp-columns h2 { margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid #c9d1cb; }
+.cmp-card { display: block; width: 100%; margin-bottom: 14px; padding: 16px; border: 1px solid var(--color); border-radius: 6px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cmp-card:hover { background: #f8faf5; }
+.cmp-card[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--color); }
+.cmp-more { margin-left: auto; color: var(--color); font-size: 22px; line-height: 1; }
+.cmp-title { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 17px; font-weight: 700; }
+.cmp-badge { padding: 1px 10px; border-radius: 99px; color: var(--color); background: var(--bg); font-size: 14px; font-weight: 700; }
+.cmp-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.cmp-pair > span { padding: 8px 12px; border-radius: 4px; background: #f1f4f1; font-size: 15px; }
+.cmp-pair > span:last-child { color: var(--color); background: var(--bg); }
+.cmp-pair small { display: block; color: #55625a; font-size: 13px; }
+.cmp-reason { display: block; margin-top: 10px; }
+.cmp-box { margin-bottom: 14px; padding: 18px 20px; border: 1px solid #c9d1cb; border-radius: 6px; background: #fff; }
+.cmp-box h4 { margin: 0 0 8px; font-size: 17px; }
+.cmp-request { margin-bottom: 16px; padding: 12px 16px; border-radius: 5px; background: #f1f4f1; }
+p.cmp-request { margin-bottom: 0; }
+.cmp-request strong { color: #04432a; }
+.cmp-request button { margin-top: 8px; padding: 3px 12px; border: 1px solid #c9d1cb; border-radius: 5px; background: #fff; font-size: 14px; cursor: pointer; }
+.cmp-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 12px 0 8px; }
+.cmp-quote { max-height: 190px; overflow-y: auto; margin-bottom: 8px; padding: 10px 14px; background: #f1f4f1; font-size: 15px; white-space: pre-wrap; }
+.cmp-box a { color: #04432a; font-weight: 600; }
+#cmp-others summary { font-weight: 700; cursor: pointer; }
+#cmp-others ul { margin: 10px 0 0; padding: 0; list-style: none; }
+#cmp-others li { padding: 3px 0; }
+#cmp-others .cmp-badge { margin-right: 8px; }
+
+@media (max-width: 800px) {
+  #cmp-docs, #cmp-columns { grid-template-columns: minmax(0, 1fr); }
+  .cmp-doc { max-height: none; }
+  #cmp-detail { position: static; max-height: none; }
+  .cmp-guide { min-height: 140px; }
+  .wide-only { display: none; }
+  .small-only { display: inline; }
+}

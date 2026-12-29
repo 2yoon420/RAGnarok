@@ -5,6 +5,7 @@ let sessions = {};                           // 종류별 마지막 결과
 let job = null;                              // 진행 중인 비교 { controller, kind, body, startedAt }
 let pasting = !CONFIG.postingSearch;
 let company = null, picked = null, peekOpen = false;
+let copied = "";                            // 고른 공고에서 붙여넣기 칸으로 옮겨 둔 글
 
 // 문서 내용은 항상 textContent로 넣는다(붙여 넣은 글이 코드로 실행되지 않게).
 function el(tag, className, ...children) {
@@ -109,7 +110,8 @@ $("mine").addEventListener("input", () => { typed[mode] = $("mine").value; field
 $("posting").addEventListener("input", () => fieldError("posting"));
 
 $("posting-switch").addEventListener("click", () => {
-  if (!pasting && picked && !$("posting").value) $("posting").value = picked.text; // 고른 공고를 이어서 고칠 수 있게
+  // 고른 공고를 이어서 고칠 수 있게 옮긴다. 직접 쓴 글은 덮어쓰지 않는다
+  if (!pasting && picked && ["", copied].includes($("posting").value)) $("posting").value = copied = picked.text;
   pasting = !pasting;
   fieldError("posting");
   drawPicker();
@@ -238,8 +240,7 @@ function finish(kind, body, result) {
   const docs = result.documents || { posting: body.posting, mine: mineOf(kind, body) };
   const items = result.items || [];
   if (kind === "resume" && result.example && !result.suggestions?.length) result.suggestions = SAMPLE.resume.result.suggestions;
-  const first = items.find((i) => look(i.status).check);
-  sessions[kind] = { result, items, body, docs, open: first || null, otherOpen: !first, thread: [], used: [] };
+  sessions[kind] = { result, items, body, docs, kind: null, picked: [], thread: [], used: [] };
   setMode(kind);
   drawResult();
   show("result", false);
@@ -247,151 +248,43 @@ function finish(kind, body, result) {
 }
 
 // ---------- 문서 원문 ----------
-// 한 줄씩 나누고 '제1조(…)'나 '[자격요건]'은 작은 제목으로, 찾은 문장은 형광펜으로 보여 준다.
-function paper(title, note, text, marks = [], onMark) {
+// 비교하는 동안 보여 준다. 한 줄씩 나누고 '제1조(…)'나 '[자격요건]'은 작은 제목으로 보여 준다.
+function paper(title, note, text) {
   const body = el("div", "paper-text");
   body.tabIndex = 0;
   body.setAttribute("role", "region");
   body.setAttribute("aria-label", `${title} 원문`);
-  let at = 0;
   for (const line of text.split("\n")) {
     const head = line.match(/^\s*(제\s*\d+\s*조\s*(\([^)]*\))?|\[[^\]]+\]$)/)?.[0] || "";
     if (head) body.append(el("small", "", head.trim()));
-    if (line.length > head.length || !head) body.append(el("p", "", ...pieces(text, at + head.length, at + line.length, marks, onMark)));
-    at += line.length + 1;
+    if (line.length > head.length || !head) body.append(el("p", "", line.slice(head.length)));
   }
   return el("article", "paper", el("header", "", el("h3", "", title), el("small", "", note)), body);
 }
-function pieces(text, from, to, marks, onMark) {
-  const out = [];
-  let at = from;
-  for (const m of marks) {
-    const s = Math.max(m.from, at), e = Math.min(m.to, to);
-    if (s >= e) continue;
-    out.push(text.slice(at, s));
-    const node = el("mark", `t-${look(m.item.status).tone}`, text.slice(s, e));
-    node.item = m.item;
-    node.tabIndex = 0;
-    node.setAttribute("role", "button");
-    node.addEventListener("click", () => onMark(m.item));
-    node.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onMark(m.item); } });
-    out.push(node);
-    at = e;
-  }
-  out.push(text.slice(at, to));
-  return out;
-}
-function findMarks(text, items, key) {
-  const marks = [];
-  for (const item of items) {
-    if (look(item.status).tone === "plain" || !item[key]) continue; // 일치와 중립은 칠하지 않는다
-    const from = text.indexOf(item[key]), to = from + item[key].length;
-    if (from >= 0 && !marks.some((m) => from < m.to && to > m.from)) marks.push({ from, to, item });
-  }
-  return marks.sort((a, b) => a.from - b.from);
-}
-
 // ---------- 결과 ----------
 function drawResult() {
   const t = TEXT[mode], s = sessions[mode];
-  const checks = s.items.filter((i) => look(i.status).check), others = s.items.filter((i) => !look(i.status).check);
+  const checks = s.items.filter((i) => look(i.status).check);
   $("headline").textContent = !s.items.length ? t.none : checks.length ? t.found(checks.length) : t.clear;
   $("clear-text").textContent = s.items.length ? t.clearText : t.noneText;
   $("clear-text").hidden = checks.length > 0;
   // 서버의 안내(warning)가 있으면 그대로, 화면에 들어 있는 예시면 예시라고 알려 준다
   $("example-note").textContent = s.result.warning || "미리 만든 예시 결과예요. 넣은 문서를 실제로 비교한 내용이 아니에요.";
   $("example-note").hidden = !s.result.warning && !s.result.example;
-  $("legend").replaceChildren(...(s.items.some((i) => look(i.status).tone !== "plain") ? t.legend : []).map((k) => el("span", "", el("i", `t-${look(k).tone}`), look(k).label)));
-  $("docs").replaceChildren(
-    paper(t.doc, t.docNote, s.docs.mine, findMarks(s.docs.mine, s.items, t.quote), openFromMark),
-    paper("채용공고", t.postingNote, s.docs.posting, findMarks(s.docs.posting, s.items, "posting_quote"), openFromMark));
-  $("list-title").textContent = t.list;
-  $("check-block").hidden = !checks.length;
-  $("other-block").hidden = !others.length;
-  $("other-title").textContent = `${t.other} ${others.length}`;
   $("chat-hello").textContent = `${t.ask}.`;
   $("ask-note").textContent = t.askNote;
   $("footer").textContent = t.footer;
   $("footer").hidden = !s.items.length;
-  drawLists();
   drawThread();
-}
-function drawLists() {
-  const s = sessions[mode];
-  $("checks").replaceChildren(...s.items.filter((i) => look(i.status).check).map(row));
-  $("others").replaceChildren(...s.items.filter((i) => !look(i.status).check).map(row));
-  $("others").hidden = !s.otherOpen;
-  $("other-toggle").setAttribute("aria-expanded", s.otherOpen);
-  document.querySelectorAll("#docs mark").forEach((m) => m.classList.toggle("on", m.item === s.open));
-}
-$("other-toggle").addEventListener("click", () => { sessions[mode].otherOpen = !sessions[mode].otherOpen; drawLists(); });
-
-function openFromMark(item) {
-  const s = sessions[mode];
-  s.open = item;
-  if (!look(item.status).check) s.otherOpen = true;
-  drawLists();
-  const node = [...document.querySelectorAll(".item")].find((n) => n.item === item);
-  node.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
-  node.querySelector("button").focus({ preventScroll: true });
-}
-function row(item) {
-  const s = sessions[mode], open = s.open === item, l = look(item.status);
-  const head = button("row", () => {
-    s.open = open ? null : item;
-    drawLists();
-    [...document.querySelectorAll(".item")].find((n) => n.item === item).querySelector("button").focus({ preventScroll: true });
-  }, el("span", `badge t-${l.tone}`, l.label), el("b", "", item.title || item.category), icon("down", "down"));
-  head.setAttribute("aria-expanded", open);
-  const node = el("div", "item", head, open ? el("div", "open", ...(mode === "contract" ? contractDetail(item) : resumeDetail(item))) : null);
-  node.item = item;
-  return node;
+  drawCompare();
 }
 
-function contractDetail(item) {
-  const nodes = item.explanation ? [el("p", "", item.explanation)] : [];
-  if (item.question) {
-    const copy = button("text-btn", async () => {
-      try { await navigator.clipboard.writeText(item.question); copy.textContent = "복사했어요"; } catch { copy.textContent = "복사하지 못했어요"; }
-      setTimeout(() => { copy.textContent = "복사"; }, 1500);
-    }, "복사");
-    nodes.push(el("div", "box low", el("h3", "", icon("chat"), "회사에 이렇게 물어보세요", copy), el("p", "", `“${item.question}”`)));
-  }
-  if (look(item.status).check) nodes.push(...laws(item));
-  return nodes;
-}
-function laws(item) {
-  // '근거가 없음'과 '불러오지 못함'은 뜻이 다르므로 따로 알려 준다
-  if (item.sources_failed) {
-    return [el("div", "box", el("h3", "", icon("offline"), "관련 법령을 불러오지 못했어요"),
-      el("p", "small", "근거가 없다는 뜻은 아니에요. 위의 비교 결과는 그대로 볼 수 있고, 법령은 다시 비교하면 나올 수 있어요."),
-      button("text-btn again", () => start("contract", sessions.contract.body), "다시 비교하기"))];
-  }
-  if (!item.sources?.length) {
-    return [el("div", "box", el("h3", "", "관련 법령 근거를 찾지 못했어요"),
-      el("p", "small", "가지고 있는 법령 자료에는 이 조건과 맞는 조문이 없었어요. 궁금하면 고용노동부 상담(국번 없이 1350)에서 확인할 수 있어요."))];
-  }
-  return item.sources.map((law) => {
-    return el("div", "box", el("h3", "", law.title), law.summary ? el("p", "small", law.summary) : null,
-      law.scope ? el("span", "scope", `적용: ${law.scope}`) : null, el("p", "small", law.text),
-      law.page ? el("span", "scope", `출처: PDF ${law.page}쪽`) : null, sourceLink(law));
-  });
-}
 function sourceLink(src) {
   if (!src.url?.startsWith("https://")) return null; // PDF나 공고, 계약서 문장에는 링크가 없다
   const link = el("a", "", "출처 보기");
   Object.assign(link, { href: src.url, target: "_blank", rel: "noopener noreferrer" });
   return link;
 }
-function resumeDetail(item) {
-  return [
-    el("p", "", item.explanation),
-    item.tip ? el("div", "box low", el("h3", "", "이렇게 보완해 보세요"), el("p", "", item.tip)) : null,
-    el("div", "box", el("h3", "", item.kind === "우대" ? "채용공고 우대사항" : "채용공고 자격요건"), el("p", "small", item.posting_quote)),
-    el("div", "box", el("h3", "", "내 자소서 문장"), el("p", "small", item.resume_quote || "관련 내용이 보이지 않아요")),
-  ].filter(Boolean);
-}
-
 // ---------- 질문창 ----------
 const canAsk = () => CONFIG.questions && !$("view-result").hidden && !!sessions[mode]?.items.length;
 function toggleChat(open) {
@@ -499,7 +392,7 @@ const PREVIEW = {
 };
 function previewFail(code) { fillSample("contract"); fail("contract", sampleBody("contract"), new ApiError(code, "")); }
 function previewResult(kind, variant) { fillSample(kind); finish(kind, sampleBody(kind), exampleResult(kind, variant)); }
-function openItem(n) { sessions[mode].open = sessions[mode].items[n]; drawLists(); }
+function openItem(n) { pick([sessions.contract.items[n]]); }
 
 addEventListener("hashchange", () => location.reload());
 drawPicker();
