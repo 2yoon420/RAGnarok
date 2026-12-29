@@ -262,3 +262,21 @@ def test_재정렬_주소가_비면_건너뛴다고_알린다(monkeypatch, serve
     result = llm.check_models()
     assert [row["connected"] for row in result] == [True, True, False, True]
     assert "건너뜁니다" in result[2]["reason"]
+
+
+# 추론
+
+
+def test_120b에_추론을_켜면_형식을_프롬프트로만_요청한다(server):
+    received = server(chat('답이다.\n```json\n{"pay": 7}\n```'))
+    assert llm.ask_json("LLM", "규칙", DOCUMENT, Answer, think=True).pay == 7
+    assert "response_format" not in received[0]
+    assert '"pay"' in received[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("think", [False, True])
+def test_30b는_형식을_강제한_채_추론을_켜고_끈다(server, think):
+    received = server(chat('{"pay": 7}'))
+    llm.ask_json("EXTRACT", "규칙", DOCUMENT, Answer, think=think)
+    assert received[0]["chat_template_kwargs"] == {"enable_thinking": think}
+    assert "response_format" in received[0]

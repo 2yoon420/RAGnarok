@@ -136,10 +136,24 @@ def call_openai(task: Task, call: Callable):
     raise ModelConnectionError(f"{TASK_NAMES[task]} 모델: {reason}")
 
 
+def _only_json(text: str) -> str:
+    """앞뒤에 붙은 말이나 코드 블록 표시를 뗀다."""
+    start, end = text.find("{"), text.rfind("}")
+    return text[start : end + 1] if 0 <= start < end else text
+
+
 def ask_json(
-    task: Literal["EXTRACT", "LLM"], system: str, user: str, schema: type[Answer]
+    task: Literal["EXTRACT", "LLM"],
+    system: str,
+    user: str,
+    schema: type[Answer],
+    think: bool = False,
 ) -> Answer:
-    """정해진 JSON으로 답을 받는다. 형식이 틀리면 한 번만 다시 요청한다."""
+    """정해진 JSON으로 답을 받는다. 형식이 틀리면 한 번만 다시 요청한다.
+
+    think를 켜면 답하기 전에 추론한다. gpt-oss-120b는 형식을 강제하면 추론을 건너뛰므로,
+    이때는 형식을 프롬프트로만 요청하고 받은 답을 pydantic으로 확인한다.
+    """
     config = load_config(task)
     client = _client(config, TIMEOUT_SECONDS, CONNECT_RETRIES)
     json_schema = schema.model_json_schema()
@@ -154,6 +168,11 @@ def ask_json(
         "type": "json_schema",
         "json_schema": {"name": "answer", "strict": True, "schema": json_schema},
     }
+    options: dict = {"response_format": response_format}
+    if task == "EXTRACT":
+        options["extra_body"] = {"chat_template_kwargs": {"enable_thinking": think}}
+    elif think:
+        options = {}
     problem = ""
     for _ in range(2):
         # temperature가 0이면 같은 요청에 같은 답이 나오기 쉬워, 두 번째에는 틀린 점을 알려 준다.
@@ -169,7 +188,7 @@ def ask_json(
                 messages=messages + retry,
                 temperature=0,
                 max_tokens=MAX_TOKENS,
-                response_format=response_format,
+                **options,
             ),
         )
         choices = getattr(response, "choices", None)
@@ -179,7 +198,7 @@ def ask_json(
             problem = "답이 길어서 잘림"
         else:
             try:
-                return schema.model_validate_json(choices[0].message.content or "")
+                return schema.model_validate_json(_only_json(choices[0].message.content or ""))
             except ValidationError:
                 problem = "JSON 형식이 다름"
     raise ModelFormatError(f"{TASK_NAMES[task]} 모델의 답이 두 번 모두 형식에 맞지 않습니다: {problem}")
