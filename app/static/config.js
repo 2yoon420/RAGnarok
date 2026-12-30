@@ -30,7 +30,7 @@ const STATUS = {
 const TEXT = {
   contract: {
     doc: "근로계약서", docNote: "내가 받은 문서", postingNote: "지원 당시 공고",
-    title: "서명하기 전, 공고와 같은지 확인하세요",
+    when: "서명 전,", title: "공고와 같은 조건일까요?",
     intro: "채용공고와 근로계약서를 비교해 달라지거나 빠진 조건을 찾아 드려요.",
     now: "서명 전 계약서",
     loading: "공고와 계약서를 비교하고 있어요",
@@ -49,13 +49,13 @@ const TEXT = {
   },
   resume: {
     doc: "자기소개서", docNote: "내가 쓴 문서", postingNote: "지원할 공고",
-    title: "지원하기 전, 빠진 내용이 없는지 확인하세요",
+    when: "지원 전,", title: "내 경험이 잘 드러날까요?",
     intro: "채용공고와 자기소개서를 비교해 보완할 내용을 찾아 드려요.",
     now: "지원 전 자소서",
     loading: "공고와 자기소개서를 비교하고 있어요",
     key: "resume", kinds: ["안 보임", "보완", "충족"],
-    finding: "보완할 내용을 찾고 있어요", other: "그 밖의 내용", missing: "자소서에 없음",
-    cards: "공고 요건과 내 자소서", grounds: "이렇게 보완해 보세요", noGrounds: "여기에 보여 줄 보완 방법이 없어요.",
+    finding: "보완할 내용을 찾고 있어요", other: "그 밖의 내용", missing: "근거 문장이 없어요",
+    cards: "자소서 다듬기", grounds: "이렇게 보완해 보세요", noGrounds: "여기에 보여 줄 보완 방법이 없어요.",
     hint: "색칠한 부분을 눌러도 그 요건의 보완 방법을 볼 수 있어요.",
     guide: "요건을 눌러 보완 방법을 확인하세요",
     found: (n) => `지원 전에 보완할 내용이 ${n}개 있어요`,

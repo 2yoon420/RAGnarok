@@ -17,26 +17,39 @@
       <img src="icon.svg" alt="" width="36" height="36">
       <span class="logo" data-app-name></span>
     </a>
+    <button type="button" id="choose-again" hidden>← 문서 다시 선택</button>
     <span class="now" id="now"></span>
+    <button type="button" id="help-open" aria-haspopup="dialog">사용법</button>
   </div>
 </header>
 
-<!-- 1. 시작: 문서 넣기 -->
+<!-- 1. 비교할 문서 선택 -->
+<main id="view-home" class="narrow" hidden>
+  <div class="intro">
+    <h1 tabindex="-1">지금, 어떤 문서를 살펴볼까요?</h1>
+    <p>채용공고와 나란히 놓고 확인해 보세요.</p>
+  </div>
+  <div class="choices">
+    <button type="button" class="choice" data-mode="resume">
+      <img src="resume.svg" alt="">
+      <strong>지원 전 자소서</strong>
+      <span>공고에 맞춰 보완할 문장을 찾아요.</span>
+      <span class="choice-action">자소서 비교하기 <span aria-hidden="true">→</span></span>
+    </button>
+    <button type="button" class="choice" data-mode="contract">
+      <img src="contract.svg" alt="">
+      <strong>서명 전 계약서</strong>
+      <span>공고와 달라진 근로조건을 확인해요.</span>
+      <span class="choice-action">계약서 비교하기 <span aria-hidden="true">→</span></span>
+    </button>
+  </div>
+</main>
+
+<!-- 문서 넣기 -->
 <main id="view-input" class="narrow" hidden>
-  <div class="intro"><h1 id="intro-title"></h1><p id="intro-text"></p></div>
-  <form id="form" class="panel" novalidate>
+  <div class="intro"><h1 id="intro-title" tabindex="-1"></h1><p id="intro-text"></p></div>
+  <form id="form" novalidate>
     <div class="docs">
-      <div class="doc">
-        <div class="tabs" role="group" aria-label="내 문서 고르기">
-          <button type="button" data-mode="resume">지원 전 자소서</button>
-          <button type="button" data-mode="contract">서명 전 계약서</button>
-        </div>
-        <div class="sheet tabbed" id="mine-sheet">
-          <label class="sheet-title" for="mine" id="mine-label"></label>
-          <textarea id="mine" aria-describedby="mine-error"></textarea>
-        </div>
-        <p class="field-error" id="mine-error" role="alert" hidden></p>
-      </div>
       <div class="doc">
         <div class="sheet" id="posting-sheet">
           <div class="sheet-head">
@@ -53,25 +66,37 @@
             <p class="note" id="posting-note">예시로 넣은 가상 회사예요. 다른 공고는 직접 붙여넣어 주세요.</p>
           </div>
           <textarea id="posting" aria-labelledby="posting-label" aria-describedby="posting-error" placeholder="채용공고 내용을 붙여넣어 주세요"></textarea>
+          <span class="char-count" id="posting-count"></span>
         </div>
         <p class="field-error" id="posting-error" role="alert" hidden></p>
+      </div>
+      <div class="doc">
+        <div class="sheet" id="mine-sheet">
+          <div class="sheet-head">
+            <label class="sheet-title" for="mine" id="mine-label"></label>
+            <button type="button" class="text-btn" id="mine-example">예시 넣기</button>
+          </div>
+          <textarea id="mine" aria-describedby="mine-error"></textarea>
+          <span class="char-count" id="mine-count"></span>
+        </div>
+        <p class="field-error" id="mine-error" role="alert" hidden></p>
       </div>
     </div>
     <div class="form-foot">
       <fieldset id="size">
         <legend>회사 규모</legend>
         <div class="seg">
-          <label><input type="radio" name="size" value="4명 이하"><span>4명 이하</span></label>
+          <label><input type="radio" name="size" value="4명 이하"><span>5명 미만</span></label>
           <label><input type="radio" name="size" value="5~29명"><span>5~29명</span></label>
           <label><input type="radio" name="size" value="30명 이상"><span>30명 이상</span></label>
           <label><input type="radio" name="size" value="모름"><span>잘 모르겠어요</span></label>
         </div>
         <p class="field-error" id="size-error" role="alert" hidden></p>
       </fieldset>
-      <p class="note" id="privacy-note" hidden>넣은 문서는 비교를 위해 외부 AI 서버(공용 API)로 전송돼요. 이름, 연락처, 주민등록번호 같은 개인정보는 지우고 넣어 주세요.</p>
-      <p class="note" id="resume-note" hidden>자소서 비교는 아직 준비 중이라, 지금은 미리 만든 예시 결과를 보여 드려요.</p>
-      <button type="submit" class="primary">비교하기</button>
+      <button type="submit" class="primary"><span id="compare-label"></span><span aria-hidden="true">→</span></button>
     </div>
+    <p class="note" id="privacy-note" hidden>넣은 문서는 비교를 위해 외부 AI 서버(공용 API)로 전송돼요. 이름, 연락처, 주민등록번호 같은 개인정보는 지우고 넣어 주세요.</p>
+    <p class="note" id="resume-note" hidden>자소서 비교는 아직 준비 중이라, 지금은 미리 만든 예시 결과를 보여 드려요.</p>
   </form>
 </main>
 
@@ -162,6 +187,20 @@
   </form>
   <p class="note" id="ask-note"></p>
 </section>
+
+<!-- 6. 사용법: 모든 화면의 머리말에서 열고, 지금 하는 단계를 표시한다 -->
+<dialog class="help" id="help" aria-labelledby="help-title">
+  <header>
+    <h2 id="help-title" tabindex="-1" autofocus>이렇게 사용해요</h2>
+    <button type="button" class="chat-close" id="help-close" aria-label="사용법 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
+  </header>
+  <ol>
+    <li><h3>비교할 문서 고르기</h3><p>지원 전이면 자소서, 서명 전이면 계약서를 골라요.</p></li>
+    <li><h3>공고와 내 문서 넣기</h3><p>두 문서의 내용을 붙여넣고 비교 버튼을 눌러요. 이름과 연락처는 지우고 넣어 주세요.</p><p class="tip">문서가 없다면 ‘예시 공고 고르기’와 ‘예시 넣기’로 먼저 해 볼 수 있어요.</p></li>
+    <li><h3>결과 눌러 보기</h3><p>색칠한 문장을 누르면 자세한 설명이 나와요. 자소서는 보완 방법을, 계약서는 관련 법령과 회사에 물어볼 말을 알려 드려요.</p></li>
+  </ol>
+  <button type="button" class="primary" id="help-done">알겠어요</button>
+</dialog>
 
 <!-- 아이콘: i-down, i-right, i-chat은 Material Symbols (Apache License 2.0), 나머지는 직접 그림 -->
 <svg hidden>
