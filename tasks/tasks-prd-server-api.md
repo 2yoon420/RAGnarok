@@ -17,13 +17,12 @@
 - `app/chat.py` - 챗봇의 흐름(LangGraph). 이어지는 질문을 고쳐 써서 강금강의 `rag/ask.py`에 묻기
 - `pyproject.toml`, `uv.lock` - `langgraph` 추가. 함께 쓰는 파일이라 팀에 알려야 함
 - `app/ai.py` - 서버가 부르는 AI 함수 모음. 예시를 실제 함수로 바꿀 때 고치는 곳
-- `app/fake_ai.py` - 자소서 비교의 예시 응답. 질문의 예시 응답은 테스트에서만 씀
+- `app/fake_ai.py` - 질문의 예시 응답. 테스트에서만 씀
 - `app/schemas.py` - 주고받는 JSON의 모양 (비교 결과는 `rag/schema.py` 사용)
 - `app/checks.py` - 인용 문장과 단정하는 말 확인
 - `app/errors.py` - 한국어 오류 안내
 - `app/samples/sample.json` - 직접 지어낸 가상 공고, 계약서, 자기소개서
 - `app/samples/example_result.json` - 발표 대비용 비교 결과
-- `app/samples/resume_items.json` - 자소서 비교 예시
 - `app/__init__.py` - `app` 폴더를 Python 패키지로 표시 (빈 파일)
 - `tests/test_app_*.py` - 자동 테스트. `tests/`는 정도욱 담당 폴더라 알려야 함
 
@@ -73,7 +72,8 @@
   - [x] 7.2.1 `develop`에 합쳐진 `rag/ask.py`에 맞춰 `app/ai.py`의 예시 분기 지우기
   - [ ] 7.2.2 실제 모델로 이어지는 질문, 앞으로의 연봉이나 합격 질문, 다시 찾은 답이 질문과 맞는지 확인 **[`.env`와 `chroma_db/laws` 필요]** (요구사항 21, 24, 29, 30)
   - [x] 7.2.3 근거가 없으면 질문을 법률 용어로 바꿔 한 번 더 찾기 (요구사항 29~31)
-  - [ ] 7.3 `compare_resume` 연결 **[팀 답 필요: 이후윤의 작업 6.0]**
+  - [x] 7.3 이후윤의 `compare_resume`(`rag/resume.py`) 연결. 예시 결과와 `resume_items.json`은 지움
+  - [ ] 7.3.1 실제 모델로 자소서를 비교해 보고 60초 안에 끝나는지 확인 **[`.env` 필요]**
   - [ ] 7.4 개발용 가상 문서 4쌍(01, 04, 09, 11번)으로 확인 **[팀 답 필요: 강금강의 문서]**
   - [ ] 7.5 바탕 코드가 강금강의 `app/`으로 정해지면 합치기 **[팀 답 필요: 바탕 코드]**
   - [ ] 7.6 PRD의 성공 기준을 확인하고 `README.md`와 `CLAUDE.md`의 명령어 고치기 (함께 쓰는 파일이라 팀에 먼저 알림)

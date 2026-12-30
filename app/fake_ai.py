@@ -1,10 +1,5 @@
-"""이후윤의 함수를 받기 전까지 쓰는 예시 응답. 넣은 글을 실제로 분석하지 않는다."""
-import json
-from pathlib import Path
-
-SAMPLES = Path(__file__).parent / "samples"
+"""테스트에서 쓰는 예시 답변. 넣은 글을 실제로 분석하지 않는다."""
 ANSWER_WARNING = "예시 답변입니다. 질문과 문서를 실제로 분석한 답이 아닙니다."
-RESUME_WARNING = "예시 결과입니다. 입력한 공고와 자기소개서를 비교한 결과가 아닙니다."
 
 
 def answer_question(question: str, posting: str, contract: str, company_size: str, history: list[dict]) -> dict:
@@ -19,9 +14,3 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
         answer = "(예시) 법령을 근거로 쉽게 설명하는 자리예요."
         sources = [{"kind": "law", "title": "(예시) 법령 이름과 조문", "text": "(예시) 저장된 법령 원문이 들어갈 자리예요."}]
     return {"answer": answer, "sources": sources, "warning": ANSWER_WARNING, "example": True}
-
-
-def compare_resume(posting: str, resume: str) -> dict:
-    """GET /api/sample의 공고와 자소서를 비교한 모습의 예시를 돌려준다."""
-    items = json.loads((SAMPLES / "resume_items.json").read_text(encoding="utf-8"))
-    return {"items": items, "warning": RESUME_WARNING, "example": True}
