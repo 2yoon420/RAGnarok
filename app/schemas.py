@@ -70,7 +70,7 @@ class Answer(_Base):
     warning: str | None = None
     example: bool = False
     understood: str | None = None  # 앞 대화를 보고 고쳐서 이해한 질문. 고치지 않았으면 null
-    notice: str | None = None  # 인사처럼 질문이 아닐 때 답 대신 보여 줄 안내
+    notice: str | None = None  # 인사처럼 질문이 아니거나 무엇을 묻는지 모를 때 답 대신 보여 줄 말
 
 
 class AskResponse(Answer):

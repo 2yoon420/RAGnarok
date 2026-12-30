@@ -1,6 +1,7 @@
 """앞 대화를 이어서 묻는 챗봇의 흐름(LangGraph).
 
 인사면 안내만 하고, 이어지는 질문이면 혼자서도 뜻이 통하게 고친 뒤 강금강의 rag/ask.py에 묻는다.
+짧은 질문이 무엇을 묻는지 정할 수 없으면 답을 찾지 않고 되묻는다.
 근거를 찾지 못하면 질문을 법률 용어로 바꿔 딱 한 번 다시 묻는다.
 계산, 법령 검색, 근거 확인은 모두 rag/ask.py가 한다. 앞 대화는 질문을 알아듣는 데만 쓴다.
 """
@@ -25,20 +26,57 @@ MAX_QUESTION = 500
 # 질문을 받고 이 시간이 지나면 다시 찾기를 멈춘다. app/service.py의 제한 시간 60초 안에 답을 돌려주기 위해서다
 RETRY_DEADLINE = 45
 GUIDE = "공고와 계약서, 관련 법령에 대해 궁금한 점을 물어봐 주세요."
+# 되물을 때의 첫 문장. 화면이 대화를 돌려보내면 이 문장으로 되물은 것을 알아본다
+ASK_BACK = "무엇이 궁금한지 조금 더 알려 주세요."
+# 띄어쓰기와 문장 부호를 뺀 글자 수. 이보다 긴 질문은 되묻지 않는다
+SHORT_QUESTION = 10
 # 인사나 대답만 있는 말. 뒤에 다른 말이 있으면 질문으로 본다
 _GREETING = re.compile(
     r"((안녕|반가워|고마워)(요|하세요)?|고맙습니다|감사(해요|합니다)|네|넵|알겠(어요|습니다)|[\s.,!~^]+)+")
 
+# 모델이 예시의 문장을 그대로 베낄 때가 있어, 자주 묻지 않는 주제로 두고 새어 나오면 버린다
+_EXAMPLE = "기숙사"
 _SYSTEM = f"""근로계약서에 관한 대화에서 사용자의 마지막 질문을, 앞 대화를 보지 않아도 뜻이 통하는 질문 하나로 고쳐 쓴다. {DOCUMENT_RULE}
 
-- "그럼", "그건", "거기", "얼마나"처럼 앞 대화를 봐야 아는 말을 앞 대화에 나온 말로 바꾼다.
-- 앞에서 말한 조건(직원 수, 일한 기간, 금액 등)은 마지막 질문에 필요할 때만 넣는다. 마지막 질문에서 조건을 바꾸면 바꾼 것을 쓴다.
-- 마지막 질문이 혼자서도 뜻이 통하거나 새로운 이야기면 고치지 않고 그대로 옮긴다.
-- 질문에 답하지 않는다. 대화에 없는 숫자, 조건, 법 이름을 넣지 않는다.
+- missing: 마지막 질문만 읽어서는 알 수 없는 것을 짧게 적는다. "그럼", "그건", "거기"가 가리키는 것이나, 누가, 무엇을, 무엇이처럼 문장에서 빠진 말이다. 마지막 질문이 혼자서도 뜻이 통하거나 새로운 이야기면 비운다. "어떤 경우에", "어느 계약서에서"처럼 없어도 답할 수 있는 조건은 빠진 말이 아니므로 적지 않는다.
+  - "월급은요?"처럼 짧게 이어 묻는 말은 바로 앞 대화의 주제를 이어받는다. 그 주제가 빠진 말이다.
+- question: missing에 적은 것만 앞 대화에 나온 말로 채운 질문 한 문장. missing이 비었으면 마지막 질문을 그대로 옮긴다.
+  - 마지막 질문에 있는 나머지 낱말은 뜻이 비슷한 말로도 바꾸지 않는다.
+  - 앞에서 말한 조건(직원 수, 일한 기간, 금액 등)은 마지막 질문에 필요할 때만 넣는다. 마지막 질문에서 조건을 바꾸면 바꾼 것을 쓴다.
+  - 질문에 답하지 않는다. 대화에 없는 숫자, 조건, 법 이름을 넣지 않는다.
+- choices: 빠진 말을 앞 대화에서 하나로 정할 수 없을 때만, 사용자가 물었을 만한 질문을 두세 개 적는다. 하나로 정해지거나 마지막 질문이 혼자서도 뜻이 통하면 빈 목록으로 둔다.
+- 챗봇이 "{ASK_BACK}"라고 되물었으면 마지막 질문은 그 답이다. 되묻기 전의 질문과 합쳐 하나로 만든다.
 
-question에 고친 질문 한 문장만 적는다.
+예) 앞 질문이 "{_EXAMPLE}가 있나요?"일 때. 예의 내용은 답에 쓰지 않는다.
+- "그럼 거기 월세는요?" → missing "거기가 어디인지", question "{_EXAMPLE} 월세는 얼마인가요?"
+- "몇 명이 써요?" → missing "무엇을 쓰는지", question "{_EXAMPLE}는 몇 명이 써요?"
+- "가족도 들어갈 수 있어요?" → missing "어디에 들어가는지", question "가족도 {_EXAMPLE}에 들어갈 수 있어요?"
+- "그거 옮길 수 있나요?" → missing "그거가 무엇인지", question "{_EXAMPLE}를 옮길 수 있나요?"
+- "돈은요?" → missing "내는 돈인지 받는 돈인지", question "{_EXAMPLE}는 돈을 내나요?", choices ["{_EXAMPLE}에 들어가면 돈을 내나요?", "{_EXAMPLE} 대신 돈을 받나요?"]
+- "쉬는 시간은 얼마나 되나요?" → missing "", question "쉬는 시간은 얼마나 되나요?", choices []
+choices를 적지 않은 예는 모두 빈 목록이다."""
 
-예) 앞 질문 "계약서에 수습 기간이 있나요?", 마지막 질문 "그럼 그때 월급은요?" → "수습 기간의 월급은 얼마인가요?" """
+# 조사가 붙은 두 글자 이상의 낱말. "그 회사는"처럼 앞 대화를 가리키는 말은 고치면 사라지는 것이 맞으므로 뺀다
+_KEY_WORD = re.compile(
+    r"(?<![가-힣])(?!(?:그|이|저)(?:거|것|게|때|곳|쪽|분|중)|거기|여기|저기|우리|데서)(?<!그 )(?<!이 )(?<!저 )(?<!그런 )(?<!이런 )"
+    r"(?![가-힣]+대로(?![가-힣]))"  # "원래대로"는 주제가 아니어서 "원래 월급"처럼 고쳐도 뜻이 같다
+    # "개월이에요", "얼마인가요"의 끝은 조사가 아니므로 "요"는 "월급은요"처럼 은, 는, 도 뒤에서만 받는다
+    r"([가-힣]{2,}?)(?:(?:에서|에게|에|으로|로)?(?:은|는|도(?! ?(?:되|돼|됩|괜찮)))요?|에서|에게|에|으로|로|이|가|을|를|의|와|과|이랑|랑)(?![가-힣])")
+# 낱말 하나만 있어 여러 뜻으로 읽히는 질문. "월급은요?", "수습도 돼요?", "돈은 나와요?", "얼마예요?"
+_VAGUE = re.compile(
+    r"((그럼|그러면) )?(\S{1,6}(은|는|도)(요?| (돼요|되나요|가능해요|가능한가요|괜찮아요|나와요|나오나요))"
+    r"|(몇 ?|며칠|얼마|언제|왜|어디|어떻게)\S{0,6}( (돼요|되나요|해요|하나요))?)[?!. ]*")
+# 앞 대화를 봐야 아는 말. 고친 질문에 남아 있으면 안 된다
+_POINTS_BACK = re.compile(r"(?<![가-힣])(그(거|것|건|게|때)|거기|그런? (?=[가-힣])|앞서|이전에 (답|말))|언급(된|한)")
+
+# 모델이 가끔 같은 글자를 되풀이하거나 문장을 끝맺지 못한다
+_BROKEN = re.compile(r"(\S)\1{3}|\?\?|…|\u200b|[^요까오?!. ][?!. ]*$")
+
+# 묻는 말이 없는 온전한 문장은 예, 아니요를 묻는다. "월급은요?", "5명이면요?"는 뒤가 생략된 말이라 뺀다
+_ASKS_WHAT = re.compile(r"언제|어디|어떤|어떻|어떡|어느|누구|누가|얼마|몇|며칠|왜|무엇|무슨|뭐|뭘")
+_SENTENCE = re.compile(r"(?<!은)(?<!는)(?<!도)(?<!면)(?<!만)(?<!서)(?<!부터)(?<!까지)(요|까)[?!.~ ]*$")
+# "계약을 위반하면", "해지할 경우"처럼 덧붙인 조건
+_CONDITION = re.compile(r"([가-힣]{2})(?:하면|할 (?:때|경우)|했을 (?:때|경우)|한 경우|하는 경우|하게 되면)")
 
 # 문서에도 법에도 답이 없는 예측과, 이 서비스가 설명하지 않는 벌칙. 다시 찾으면 관련 없는 조항이 붙는다
 _NO_RETRY = re.compile(
@@ -60,7 +98,9 @@ _TERMS_SYSTEM = f"""근로계약에 관한 질문으로 법령을 찾았지만 �
 
 
 class _Question(BaseModel):
+    missing: str  # 고치기 전에 이유부터 적게 하면 필요 없는 질문까지 바꾸는 일이 줄어든다. 코드에서는 쓰지 않는다
     question: str
+    choices: list[str]  # 여러 뜻으로 읽힐 때 되물을 질문
 
 
 class _Terms(BaseModel):
@@ -72,18 +112,99 @@ def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:\.\d+)?", text.replace(",", "")))
 
 
-def rewrite_question(question: str, history: list[dict]) -> str:
-    """앞 대화가 있어야 뜻이 통하는 질문을 고쳐 쓴다. 믿을 수 없게 고쳤으면 원래 질문을 쓴다."""
-    if not history:
-        return question
+def _text_problem(text: str, known: str) -> str | None:
+    """모델이 쓴 질문을 그대로 보여 주거나 찾는 데 쓸 수 없는 이유. known은 앞 대화와 마지막 질문이다."""
+    if not text or len(text) > MAX_QUESTION:
+        return "질문이 비었거나 너무 길다"
+    if _BROKEN.search(text):
+        return "문장이 깨졌거나 끝나지 않았다"
+    if _POINTS_BACK.search(text):
+        return "앞 대화를 봐야 아는 말이 남았다. 앞 대화에서 찾아 넣는다"
+    if _EXAMPLE in text and _EXAMPLE not in known:
+        return f"대화에 없는 말({_EXAMPLE})을 넣었다"
+    # 지어낸 숫자가 들어가면 회사 규모나 퇴직금 계산이 틀어진다
+    if not _numbers(text) <= _numbers(known):
+        return "대화에 없는 숫자를 넣었다"
+    return None
+
+
+def _added_conditions(text: str, known: str) -> list[str]:
+    return [word for word in _CONDITION.findall(text) if word not in known]
+
+
+def _is_guess(question: str, rewritten: str, talk: str) -> bool:
+    """여러 뜻으로 읽히는 질문을 앞 대화와 잇지 못하고 짐작해서 고쳤는가."""
+    linked = any(word in rewritten for word in _KEY_WORD.findall(talk) if word not in question)
+    return bool(_VAGUE.fullmatch(question)) and not linked
+
+
+def _rewrite_problem(question: str, rewritten: str, talk: str, asked: str | None = None) -> str | None:
+    """고친 질문을 쓸 수 없는 이유. 문제가 없으면 None. 되물은 말에 답한 것이면 asked는 되묻기 전의 질문이다."""
+    known = f"{talk} {question}"
+    problem = _text_problem(rewritten, known)
+    if problem:
+        return problem
+    # 비슷해 보여도 법에서는 뜻이 다를 수 있다(식대와 식사 제공)
+    lost = [word for word in _KEY_WORD.findall(question) if word not in rewritten.replace(" ", "")]
+    if lost:
+        return f"마지막 질문에 있는 말을 빼거나 바꿨다({', '.join(lost)})"
+    # "퇴직금이요"라고 답했으면 되묻기 전의 "얼마예요?"가 묻는 내용을 정한다
+    if _SENTENCE.search(asked or question) and not _ASKS_WHAT.search(f"{asked or ''} {question}"):
+        if _ASKS_WHAT.search(rewritten):
+            return "예, 아니요로 답할 질문을 다른 것을 묻는 질문으로 바꿨다"
+        added = _added_conditions(rewritten, known)
+        if added and _KEY_WORD.search(question):
+            return f"묻지 않은 조건({', '.join(added)})을 넣었다"
+    return None
+
+
+def _is_short(question: str) -> bool:
+    return len(re.sub(r"[\s?!.,~]", "", question)) <= SHORT_QUESTION
+
+
+def _unclear_alone(question: str) -> bool:
+    """앞 대화 없이는 무엇을 묻는지 알 수 없는 짧은 질문인가."""
+    return _is_short(question) and bool(_VAGUE.fullmatch(question) or _POINTS_BACK.search(question))
+
+
+def _ask_back(choices: list[str]) -> str:
+    # "무엇의 가격인가요?"처럼 주제가 없는 것은 보여 줘도 고를 수 없다
+    examples = "\n".join(f"- {choice}" for choice in choices if _KEY_WORD.search(choice) and not re.search("무엇|어떤", choice))
+    return f"{ASK_BACK} 이런 질문인가요?\n{examples}" if examples else f'{ASK_BACK} 예를 들어 "퇴직금은 언제 받나요?"처럼 적어 주세요.'
+
+
+def rewrite_question(question: str, history: list[dict]) -> tuple[str, str | None]:
+    """혼자서도 뜻이 통하게 고친 질문과, 답을 찾는 대신 되물을 말. 믿을 수 없게 고쳤으면 원래 질문을 쓴다."""
+    if not history:  # 참고할 대화가 없으면 모델이 엉뚱한 선택지를 지어내므로 부르지 않는다
+        return question, _ask_back([]) if _unclear_alone(question) else None
+    # 이미 되물었으면 또 되묻지 않는다
+    asked = history[-1]["question"] if (history[-1]["answer"] or "").startswith(ASK_BACK) else None
+    can_ask = _is_short(question) and not asked
     talk = "\n".join(f"사용자: {turn['question']}\n챗봇: {turn['answer'] or '근거를 찾지 못했어요.'}" for turn in history)
     talk, question = ask.hide_personal(talk), ask.hide_personal(question)
     user = f"{as_document('앞 대화', talk)}\n\n{as_document('마지막 질문', question)}"
-    rewritten = " ".join(llm.ask_json("LLM", _SYSTEM, user, _Question).question.split())
-    # 지어낸 숫자가 들어가면 회사 규모나 퇴직금 계산이 틀어진다
-    if not rewritten or len(rewritten) > MAX_QUESTION or not _numbers(rewritten) <= _numbers(f"{talk} {question}"):
-        return question
-    return rewritten
+    retry = ""
+    for _ in range(2):  # 잘못 고쳤으면 이유를 알려 주고 한 번만 더 고치게 한다
+        try:
+            # 추론을 끄면 글자가 깨지고 앞 대화와 잇지 못하는 일이 잦았다. 켜면 1초쯤 더 걸린다
+            reply = llm.ask_json("LLM", _SYSTEM, user + retry, _Question, think=True)
+        except llm.ModelFormatError:
+            return question, None
+        choices = [" ".join(choice.split()) for choice in reply.choices]
+        known = f"{talk} {question}"
+        choices = [choice for choice in dict.fromkeys(choices)
+                   if choice != question and not _text_problem(choice, known) and not _added_conditions(choice, known)][:3]
+        if can_ask and len(choices) > 1:
+            return question, _ask_back(choices)
+        rewritten = " ".join(reply.question.split())
+        problem = _rewrite_problem(question, rewritten, talk, asked)
+        if problem is None:
+            if can_ask and _is_guess(question, rewritten, talk):
+                return question, _ask_back(choices or [rewritten])
+            return rewritten, None
+        retry = f"\n\n앞에서 고친 질문은 쓸 수 없었다. {problem}. 묻는 내용과 낱말을 그대로 두고 다시 적는다."
+    # "그때 월급은 나와요?"를 그대로 찾으면 엉뚱한 답이 나온다
+    return question, _ask_back([]) if can_ask and _POINTS_BACK.search(question) else None
 
 
 def to_law_question(question: str) -> str:
@@ -131,7 +252,7 @@ def route(state: ChatState) -> str:
     """질문의 종류에 따라 갈 곳을 정한다."""
     if _GREETING.fullmatch(state["question"]):
         return "안내하기"
-    return "질문 고치기" if state["history"] else "답 찾기"
+    return "질문 고치기" if state["history"] or _unclear_alone(state["question"]) else "답 찾기"
 
 
 def guide(state: ChatState) -> ChatState:
@@ -139,7 +260,10 @@ def guide(state: ChatState) -> ChatState:
 
 
 def rewrite(state: ChatState) -> ChatState:
-    return {"rewritten": rewrite_question(state["question"], state["history"])}
+    rewritten, ask_back = rewrite_question(state["question"], state["history"])
+    if ask_back:
+        return {"result": {"answer": None, "sources": [], "notice": ask_back}}
+    return {"rewritten": rewritten}
 
 
 def find_answer(state: ChatState) -> ChatState:
@@ -182,7 +306,7 @@ def build_graph():
     graph.add_node("답 찾기", find_answer)
     graph.add_node("법률 용어로 바꾸기", change_terms)
     graph.add_conditional_edges(START, route, ["안내하기", "질문 고치기", "답 찾기"])
-    graph.add_edge("질문 고치기", "답 찾기")
+    graph.add_conditional_edges("질문 고치기", lambda state: END if "result" in state else "답 찾기", ["답 찾기", END])
     graph.add_edge("안내하기", END)
     graph.add_conditional_edges("답 찾기", after_answer, ["법률 용어로 바꾸기", END])
     graph.add_conditional_edges("법률 용어로 바꾸기", lambda state: "답 찾기" if state["law_question"] else END,
@@ -196,6 +320,7 @@ GRAPH = build_graph()
 
 def answer_question(question: str, posting: str, contract: str, company_size: str, history: list[dict]) -> dict:
     """답과 출처. 질문을 고쳐서 이해했으면 understood에, 답 대신 안내할 말이 있으면 notice에 담는다."""
+    history = [turn for turn in history if turn["answer"] != GUIDE]  # 인사는 질문을 알아듣는 데 도움이 되지 않는다
     state = {"question": question, "posting": posting, "contract": contract, "company_size": company_size,
              "history": history, "started": time.monotonic()}
     # LangGraph는 환경 변수에 따라 실행 내용을 LangSmith로 보낸다. 문서가 나가지 않게 항상 끈다

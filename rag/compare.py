@@ -1,5 +1,6 @@
 """공고와 계약서 비교: 조건 뽑기 → 비교 → 법령 찾기 → 설명 → 확인."""
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 from rag import judge
@@ -61,6 +62,17 @@ def _extract_both(
     return in_posting, in_contract
 
 
+# 식대를 임금에 넣는다는 말. "포함하지 않음"도 걸리지만, 그때는 모델이 문장을 읽고 정한다.
+_INCLUDED = re.compile(r"포함|산입|합산|합친|합쳐|들어 ?(있|간|가)")
+_UNDECIDED = re.compile(r"협의|규정|내규|여부")
+
+
+def _same_promise(posting: str, contract: str) -> bool:
+    """띄어쓰기만 빼고 같은 문장인가. 모델에 물으면 같은 문장도 결과가 달라질 수 있다."""
+    same = "".join(posting.split()) == "".join(contract.split())
+    return same and not _UNDECIDED.search(contract)  # 정해지지 않은 말은 같아도 재확인이다
+
+
 def _decide(
     in_posting: dict[str, Condition], in_contract: dict[str, Condition], employees: int
 ) -> dict[str, str]:
@@ -87,9 +99,12 @@ def _decide(
                 right = with_pay_unit(right, contract.quote)
             # 뽑은 값에는 금액만 남을 때가 있어, 식대를 임금에 포함하는지는 원문 문장에서 본다.
             included = category == "식대" and any(
-                found and "포함" in found.quote for found in (posting, contract)
+                found and _INCLUDED.search(found.quote) for found in (posting, contract)
             )
-            status = posting and not included and compare_numbers(category, left, right)
+            if included and posting and _same_promise(posting.quote, contract.quote):
+                status = "일치"
+            else:
+                status = posting and not included and compare_numbers(category, left, right)
             if status:
                 statuses[category] = status
             else:
