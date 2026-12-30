@@ -61,7 +61,7 @@
   - [x] 5.3 단정하는 말 바꾸기, 실패와 시간 초과 안내 (요구사항 21, 22)
 - [x] 6.0 발표용 예시 결과와 자소서 비교 API, 화면 연결
   - [x] 6.1 `GET /api/example-result` 만들기 (요구사항 15)
-  - [x] 6.2 `POST /api/compare-resume`와 예시 결과 만들기 (형식은 이후윤 확인 전)
+  - [x] 6.2 `POST /api/compare-resume`와 예시 결과 만들기 (7.3에서 실제 함수에 연결함)
   - [x] 6.3 `app/static/`의 화면을 `/`에 연결
 - [ ] 7.0 실제 AI 연결과 최종 확인
   - [x] 7.1 `develop`에 들어온 실제 `compare_contract`에 맞추기: "중립" 상태, `sources_failed`, 가짜 함수를 쓰는 테스트
