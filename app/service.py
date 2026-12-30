@@ -126,17 +126,20 @@ async def compare_resume(req: ResumeRequest) -> ResumeResponse:
     items = []
     for item in result.items:
         changes = {}
-        if not result.example:
-            if item.posting_quote is not None and not has_quote(req.posting, item.posting_quote):
-                changes["posting_quote"] = None
-            if item.resume_quote is not None and not has_quote(req.resume, item.resume_quote):
-                # 근거 문장이 없으면 충족이나 보완이라고 할 수 없다
-                changes |= {"resume_quote": None, "status": "안 보임",
-                            "explanation": "자기소개서에서 근거 문장을 확인하지 못했어요."}
+        if item.posting_quote is not None and not has_quote(req.posting, item.posting_quote):
+            changes["posting_quote"] = None
+        no_quote = item.resume_quote is None and item.status != "안 보임"
+        if no_quote or (item.resume_quote is not None and not has_quote(req.resume, item.resume_quote)):
+            # 근거 문장이 없거나 원문에 없으면 충족이나 보완이라고 할 수 없다. 그 상태에 맞춰 쓴 보완 방법도 바꾼다
+            changes |= {"resume_quote": None, "status": "안 보임", "tip": SAFE_RESUME,
+                        "explanation": "자기소개서에서 근거 문장을 확인하지 못했어요."}
         for field in ("title", "explanation", "tip"):
             if has_banned_word(getattr(item, field)):
                 changes[field] = item.category if field == "title" else SAFE_RESUME
         items.append(item.model_copy(update=changes))
     counts = {status: sum(item.status == status for item in items) for status in get_args(ResumeStatus)}
-    return ResumeResponse(warning=result.warning, suggestions=result.suggestions, items=items, example=result.example,
+    # 비교 함수는 안내를 한 문장으로 이어 보낸다. 제외한 요건은 주의할 일이 아니므로 나눠서 보낸다
+    warning, _, skipped = (result.warning or "").partition(f"{ai.SKIPPED_WARNING}: ")
+    return ResumeResponse(warning=warning.strip() or None, skipped=skipped.strip() or None,
+                          suggestions=result.suggestions, items=items, example=result.example,
                           check_count=counts["안 보임"] + counts["보완"], counts=counts)

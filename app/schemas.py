@@ -1,7 +1,7 @@
 """화면과 서버가 주고받는 JSON의 모양.
 
 비교 결과는 이후윤의 rag/schema.py를 그대로 쓰고, 서버에만 필요한 것을 여기에 더한다.
-질문과 자소서 비교의 모양은 제안이며, 이후윤과 합의하기 전이라 바뀔 수 있다.
+자소서 비교는 이후윤의 rag/resume.py가 돌려주는 모양과 같다. 질문의 모양은 제안이라 바뀔 수 있다.
 """
 from typing import Literal
 
@@ -98,6 +98,7 @@ class ResumeResult(_Base):
 
 
 class ResumeResponse(ResumeResult):
+    skipped: str | None = None  # 자기소개서에 쓰지 않는 조건이라 비교에서 뺀 요건. 주의 안내(warning)와 따로 보여 준다
     check_count: int  # 안 보임과 보완의 합
     counts: dict[ResumeStatus, int]
 

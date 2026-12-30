@@ -68,6 +68,7 @@
         </div>
         <p class="field-error" id="size-error" role="alert" hidden></p>
       </fieldset>
+      <p class="note" id="privacy-note" hidden>넣은 문서는 비교를 위해 외부 AI 서버(공용 API)로 전송돼요. 이름, 연락처, 주민등록번호 같은 개인정보는 지우고 넣어 주세요.</p>
       <p class="note" id="resume-note" hidden>자소서 비교는 아직 준비 중이라, 지금은 미리 만든 예시 결과를 보여 드려요.</p>
       <button type="submit" class="primary">비교하기</button>
     </div>
@@ -125,6 +126,7 @@
     <div>
       <button type="button" class="text-btn" id="edit">← 문서 수정</button>
       <h1 id="headline" tabindex="-1"></h1>
+      <p id="headline-kinds" hidden></p>
     </div>
     <button type="button" class="outline" id="restart">새로 비교하기</button>
   </section>
@@ -132,16 +134,11 @@
   <p class="notice" id="example-note" hidden></p>
   <!-- 비교 결과(compare.js) -->
   <div id="compare" class="block">
-    <section class="panel">
-      <h2>비교한 문서</h2>
-      <div id="cmp-kinds"></div>
-      <p class="note" id="cmp-hint" aria-live="polite"></p>
-      <div id="cmp-docs"></div>
-    </section>
-    <div id="cmp-columns">
-      <section><h2 id="cmp-cards-title"></h2><div id="cmp-cards"></div></section>
-      <section><div id="cmp-detail"><h2 id="cmp-grounds-title"></h2><div id="cmp-grounds"></div></div></section>
-    </div>
+    <div id="cmp-docs"></div>
+    <div id="cmp-head"><h2 id="cmp-cards-title"></h2><div id="cmp-kinds"></div></div>
+    <div id="cmp-cards"></div>
+    <div id="cmp-links" hidden></div>
+    <details class="panel" id="cmp-skipped" hidden><summary>비교에서 제외한 요건</summary><p>자기소개서에 쓰지 않는 조건이라 비교하지 않았어요.</p><p id="cmp-skipped-list"></p></details>
     <details class="panel" id="cmp-others"><summary id="cmp-others-title"></summary><ul id="cmp-others-list"></ul></details>
   </div>
   <p class="note" id="footer"></p>

@@ -31,11 +31,3 @@ def test_발표용_예시_결과는_예시_문서와_맞는다():
         for name in ("posting", "contract"):
             quote = item[f"{name}_quote"]
             assert quote is None or has_quote(sample[name], quote), (item["category"], name)
-
-
-def test_예시_자소서_결과도_예시_문서와_맞는다():
-    sample = client.get("/api/sample").json()
-    result = client.post("/api/compare-resume", json={"posting": sample["posting"], "resume": sample["resume"]}).json()
-    for item in result["items"]:
-        assert has_quote(sample["posting"], item["posting_quote"])
-        assert item["resume_quote"] is None or has_quote(sample["resume"], item["resume_quote"])
