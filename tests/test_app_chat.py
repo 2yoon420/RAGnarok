@@ -16,7 +16,7 @@ HISTORY = [{"question": "직원 3명인 회사도 연차가 있나요?", "answer
 def model(monkeypatch):
     """받은 글을 users에, rag/ask.py가 받은 질문을 asked에 남긴다. 모델은 reply를 답한다."""
     class Fake:
-        reply, missing = "", "무엇을 묻는지"
+        reply, missing = "", ""
 
     fake = Fake()
     fake.users, fake.asked = [], []
@@ -66,24 +66,49 @@ def test_믿을_수_없게_고치면_원래_질문을_쓴다(model, reply):
     assert model.asked[0][0] == "그럼 5명이면요?"
 
 
-def test_앞_대화가_필요_없다고_하면_고친_질문을_쓰지_않는다(model):
-    model.missing, model.reply = " ", "수습 기간에도 퇴직금이 있나요?"
-    assert ask("퇴직금이 있나요?")["understood"] is None
-    assert model.asked[0][0] == "퇴직금이 있나요?"
-
-
 @pytest.mark.parametrize("question, reply", [
     ("식대는 최저임금에 들어가나요?", "식사 제공은 최저임금에 포함되나요?"),
     ("휴게시간은 월급에 들어가나요?", "휴식은 월급에 들어가나요?"),
-    ("그럼 상여금도 퇴직금에 들어가요?", "수습 기간의 보너스도 퇴직금에 들어가나요?")])
+    ("그럼 상여금도 퇴직금에 들어가요?", "수습 기간의 보너스도 퇴직금에 들어가나요?"),
+    # 예, 아니요를 묻는데 다른 것을 묻는 질문으로 바꾼 것. 실제 모델이 고친 그대로다
+    ("위약금을 내야 하나요?", "위약금은 어떤 경우에 내야 하나요?"),
+    ("위약금을 내야 하나요?", "계약을 위반하면 위약금을 내야 하나요?"),
+    ("위약금을 내야 하나요?", "계약을 해지할 경우 위약금을 내야 하나요?"),
+    ("거기 말고 다른 데서도 일하나요?", "다른 근무지는 어디인가요?"),
+    # 실제 모델이 깨뜨린 문장
+    ("위약금을 내야 하나요?", "위약금을 내야 하는지 여부와 가능"),
+    ("4명이면요?", "4명인 경우 연장근근근근근근...???"),
+    ("교통비도 최저시급에 포함되나요?", "교통비도 최저시급에 앞서 언급된 퇴직금과 관련된 내용에 포함되나요?")])
 def test_원래_낱말을_다른_말로_바꾸면_원래_질문을_쓴다(model, question, reply):
     model.reply = reply
     assert ask(question)["understood"] is None
     assert model.asked[0][0] == question
+    assert len(model.users) == 2
+
+
+def test_잘못_고치면_이유를_알려_주고_한_번만_더_고친다(model, monkeypatch):
+    replies = iter(["보너스는 언제 받나요?", "직원 3명인 회사의 상여금은 언제 받나요?"])
+    users = []
+
+    def ask_json(task, system, user, schema, think=False):
+        users.append(user)
+        return schema(missing="어느 회사인지", question=next(replies))
+
+    monkeypatch.setattr(llm, "ask_json", ask_json)
+    assert ask("상여금은 언제 받나요?")["understood"] == "직원 3명인 회사의 상여금은 언제 받나요?"
+    assert "상여금" in users[1].split("쓸 수 없었다")[1] and "쓸 수 없었다" not in users[0]
 
 
 @pytest.mark.parametrize("question, reply", [
-    ("몇 개월이에요?", "수습 기간은 몇 개월이에요?"),
+    # 앞의 두 답은 실제 모델이 고친 그대로다. "개월이"를 낱말로 보면 버려진다
+    ("몇 개월이에요?", "수습 기간은 몇 개월인가요?"),
+    ("며칠이에요?", "연차 일수는 며칠인가요?"),
+    ("수당은 얼마인가요?", "야근 수당은 얼마예요?"),
+    ("거기 말고 다른 데서도 일하나요?", "근무지가 본점 외에 다른 장소에서도 일하나요?"),
+    ("그럼 5명이면요?", "직원 5명인 회사의 연차는 어떻게 되나요?"),
+    ("4명이면요?", "4명인 회사는 연차가 어떻게 되나요?"),
+    ("알바도 받을 수 있어요?", "알바도 주휴수당을 받을 수 있나요?"),
+    ("그 전에 나가도 되나요?", "계약 기간 중에 그만두어도 되나요?"),
     ("그럼 그때 월급은요?", "수습 기간의 월급은 얼마인가요?"),
     ("그 회사는 연차가 있나요?", "직원 3명인 곳은 연차가 있나요?"),
     ("그런 경우에는 어떻게 하나요?", "계약서를 못 받으면 어떻게 하나요?"),
@@ -95,13 +120,33 @@ def test_앞_대화를_가리키는_말만_바꾸면_고친_질문을_쓴다(mod
     assert ask(question)["understood"] == model.asked[0][0] == reply
 
 
-@pytest.mark.parametrize("question, hinted", [
-    ("몇 개월이에요?", True), ("얼마예요?", True), ("그럼 언제까지요?", True), ("왜요?", True),
-    ("식대는 최저임금에 들어가나요?", False), ("언제 퇴직금을 주나요?", False),
-    ("몇 시간 일하면 휴게시간이 있나요?", False)])
-def test_주제가_빠진_짧은_질문은_앞_대화에서_찾으라고_알린다(model, question, hinted):
-    ask(question)
-    assert (chat._NO_TOPIC_HINT in model.users[0]) is hinted
+def test_고치는_모델의_답이_형식에_맞지_않으면_원래_질문을_쓴다(model, monkeypatch):
+    def broken(*args, **kwargs):
+        raise llm.ModelFormatError("형식이 다름")
+
+    monkeypatch.setattr(llm, "ask_json", broken)
+    assert ask("그럼 5명이면요?")["understood"] is None
+    assert model.asked[0][0] == "그럼 5명이면요?"
+
+
+def test_대화에_나온_조건은_넣어도_된다(model):
+    model.reply = "야근할 때 교통비는 그대로 나와요?"
+    assert ask("교통비는 그대로 나와요?", [{"question": "야근하면 수당을 주나요?", "answer": "네"}])["understood"] == model.reply
+
+
+def test_지시문의_예시를_베끼면_쓰지_않는다(model):
+    model.reply = "기숙사 월세는 얼마인가요?"
+    assert ask("그럼 월세는요?")["understood"] is None
+    assert ask("그럼 월세는요?", [{"question": "기숙사가 있나요?", "answer": "네"}])["understood"] == model.reply
+
+
+@pytest.mark.parametrize("question, calls", [
+    ("그거 월급에 포함돼요?", 2), ("연장할 수 있나요?", 2), ("몇 개월이에요?", 2), ("그럼 5명이면요?", 2),
+    ("식대는 최저임금에 들어가나요?", 1), ("그럼 퇴직금은 언제 받나요?", 1)])
+def test_앞_대화가_필요한데_그대로_돌려주면_한_번_더_고친다(model, question, calls):
+    model.reply = question
+    assert ask(question)["understood"] is None
+    assert len(model.users) == calls
 
 
 def test_개인정보를_가리고_보낸다(model):
