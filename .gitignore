@@ -240,3 +240,4 @@ chroma_db/
 !/data/01_법령/
 !/data/05_시행예정/
 !/data/laws_extra.json
+!/data/interpretations.json
