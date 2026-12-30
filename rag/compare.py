@@ -85,7 +85,11 @@ def _decide(
             if posting and category == "임금":
                 left = with_pay_unit(left, posting.quote)
                 right = with_pay_unit(right, contract.quote)
-            status = posting and compare_numbers(category, left, right)
+            # 뽑은 값에는 금액만 남을 때가 있어, 식대를 임금에 포함하는지는 원문 문장에서 본다.
+            included = category == "식대" and any(
+                found and "포함" in found.quote for found in (posting, contract)
+            )
+            status = posting and not included and compare_numbers(category, left, right)
             if status:
                 statuses[category] = status
             else:
