@@ -81,8 +81,8 @@
 | 상대 | API | 보내는 것 | 받는 것 | 실패하면 | 합의 |
 |---|---|---|---|---|---|
 | 서버 API (송중현) | `POST /api/compare` | `posting`, `contract`, `company_size` | `rag/schema.py`의 `CompareResult` | 요구사항 7의 화면 | 서버와 맞춤 |
-| 서버 API (송중현) | `POST /api/ask` | `question`, `posting`, `contract`, `company_size`, `history` | `found`, `answer`, `sources`, `warning`(있을 때), `understood`, `notice` | 다시 물어보기 버튼 | 팀 확인 전 |
-| 서버 API (송중현) | `POST /api/compare-resume` | `posting`, `resume` | `items`, `suggestions`, `warning`, `example` | 요구사항 7의 화면 | 팀 확인 전 |
+| 서버 API (송중현) | `POST /api/ask` | `question`, `posting`, `contract`, `company_size`, `history` | `found`, `answer`, `sources`, `warning`(있을 때), `understood`, `notice` | 다시 물어보기 버튼 | 실제 함수에 연결함 |
+| 서버 API (송중현) | `POST /api/compare-resume` | `posting`, `resume` | `items`, `suggestions`, `warning`, `example` | 요구사항 7의 화면 | 실제 함수에 연결함 |
 | 이후윤 | `rag/schema.py` | 없음 | 상태 이름, 회사 규모 이름 | 없음 | '형식과 모름'에 송중현의 답 필요 |
 
 오류는 `{"error": {"code", "message"}}`로 받는다. 비교 실패는 `compare_failed`, 60초 초과는 `timeout`이다. 입력 오류는 `code`에 들어 있는 `posting`, `contract`, `company_size`를 보고 해당 칸에 `message`를 보여 준다.
