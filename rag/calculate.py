@@ -15,7 +15,8 @@ EXTRA_WORK = (
     rf"^(?=.*(수당|받|임금|돈|면 얼마|몇 배))(?=.*({PAY_QUESTION}))"
     r".*(야근|잔업|(연장|야간|초과|추가|(?<!주)휴일|주말)\s*(근[로무]|에.*(일하|일한|일했|근무)|수당))"
 )
-EXEMPT = r"경비원|경비 ?(일|업무|근무)|감시|단속적|관리자|관리직|관리 ?감독|관리ㆍ감독"
+# "경비 처리"처럼 비용을 뜻하는 경비는 보지 않는다.
+EXEMPT = r"경비원|아파트 ?경비|경비 ?(일(?!부)|업무|근무|직|야간|연장|휴일|인데|예요|이에요|입니다|(를|을)? ?서[는고면])|경비로 ?(일(?!부)|근무|취직|취업|고용)|감시|단속적|관리자|관리직|관리 ?감독|관리ㆍ감독"
 PREGNANT = r"임산부|임신|산모|산후|출산"
 WEEKLY_REST = rf"주휴.*(수당|돈|받).*({PAY_QUESTION})|({PAY_QUESTION}).*주휴\s*수당"
 # 계산법 말고 다른 것도 묻는 질문은 모델이 문서를 읽고 답한다.
@@ -101,8 +102,9 @@ REST_UNCLEAR = r"일당|일급|주급|세후|실수령|한 ?달|매달|매월|�
 WEEK_HOURS = re.compile(r"(?:주당|일주일에|1주일에|1주에|1주|주에|주)\s*(\d+(?:\.\d+)?)\s*시간")
 DAY_HOURS = re.compile(r"(?:하루에|하루|1일)\s*(\d+(?:\.\d+)?)\s*시간")
 WEEK_DAYS = re.compile(r"(?:일주일에|1주일에|1주에|1주|주에|주)\s*([1-7])\s*일")
-# "탄력적 근로시간제"와 "파트장"은 짧게 일한다는 말이 아니다.
-PART_TIME = r"아르바이트|알바|단시간|(?<!근로)(?<!근무)(?<!근로 )(?<!근무 )시간제(?!한)|파트(?!장|너)"
+# "탄력적 근로시간제", "주 52시간제", "아파트"는 짧게 일한다는 말이 아니다.
+_NOT_PART_TIME = "".join(rf"(?<!{word})(?<!{word} )" for word in ("근로", "근무", "탄력", "선택", "유연", r"[4-9]\d", r"\D8"))
+PART_TIME = rf"아르바이트|알바|단시간|{_NOT_PART_TIME}시간제(?!한)|(?<!아)파트(?!장|너)"
 FULL_TIME_NOTE = f"통상임금이 아닌 돈이 섞여 있지 않고 주 40시간(유급 주휴를 합쳐 월 {MONTH_HOURS}시간) 일한다고 보고 계산한, 세금을 떼기 전 금액이에요."
 
 
@@ -180,7 +182,8 @@ def severance(question):
 
 def extra_work(question, premium=True):
     wage = read_wage(question)
-    time = wage and read_only(HOURS, wage[2])
+    # "주 52시간제"의 숫자는 더 일한 시간이 아니다.
+    time = wage and read_only(HOURS, re.sub(r"주 ?(40|52) ?시간제", "", wage[2]))
     if not time:
         return None
     hours, minutes, half, only_minutes = time.groups()

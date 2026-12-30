@@ -415,8 +415,18 @@ _NEEDS_CONDITION = (
     ((f"{LABOR} 제10조",), re.compile(r"지장이 (없[^,변조바옮]{0,12}거부|있.{0,25}거부\S* ?수 있)"), re.compile(r"(?!)")),
     (
         (f"{LABOR} 제60조제5항", f"{LABOR} 제60조제7항", f"{LABOR} 제61조"),
-        re.compile(r"의무(가|는|도)? ?없|(보상|수당|돈|금전|급여)((?!있|[.,]).){0,15}(않|못|없)"),
+        re.compile(r"의무(가|는|도)? ?없|(보상|수당|돈|금전|현금|급여)((?!있|[.,]).){0,15}(않|못|없)|받을 (수|권리)(가|는|도)? ?없"),
         re.compile(r"촉구|촉진|조치|절차|알려|알리|통보|통지"),
+    ),
+    # 조치를 해야 보상할 의무가 없어진다. 모델이 가끔 조치를 하지 않으면 의무가 없다고 거꾸로 말한다.
+    # "의무가 없어지지 않아요", "의무가 없다고 보기 어려워요"는 맞는 말이다.
+    (
+        (f"{LABOR} 제60조제5항", f"{LABOR} 제60조제7항", f"{LABOR} 제61조"),
+        re.compile(
+            r"((이행|촉구|촉진|통보|통지|조치를 (모두 |다 )?(취)?)하|알리|밟|거치)지 ?(않|못)"
+            r"((?!했|한 (경우|때)|하면|하고|지만).){0,45}(의무|수|권리)(가|는|도)? ?없(?!어지|(다고|다는|는).{0,25}(않|어렵|어려|못|아니|없))"
+        ),
+        re.compile(r"(?!)"),
     ),
     # 조항이 ""이면 어떤 법을 근거로 들었든 본다.
     ((f"{LABOR} 제63조",), re.compile(r"경비|감시|단속"), re.compile(r"승인")),
@@ -978,7 +988,8 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
     calculated = calculate(_SMALL.sub("", question), premium=company_size != SMALL)
     if calculated:
         answer, titles = calculated
-        laws = [law for law in get_laws(list(titles)) if law.min_employees <= employees]
+        # 규모를 모르면 "5명 이상이면"이라는 조건을 붙여 답하므로, 그 근거도 함께 보여 준다.
+        laws = [law for law in get_laws(list(titles)) if company_size == "모름" or law.min_employees <= employees]
         return _result(answer, [law.as_source() for law in laws])
 
     for words, titles, fixed in FIXED_ANSWERS:

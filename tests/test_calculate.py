@@ -173,17 +173,18 @@ def test_주말이라는_말만으로는_휴일근로로_계산하지_않는다(
     assert "144,000원" in c.calculate("시급 12,000원인데 주말에 휴일근로 8시간 하면 얼마를 받나요?")[0]
 
 
-def test_시간제_근로자의_월급은_209시간으로_나누지_않는다():
-    assert "209시간" not in c.calculate("시간제로 월급 100만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
+@pytest.mark.parametrize("words", ["시간제로", "주 20시간제로", "파트타임으로"])
+def test_시간제_근로자의_월급은_209시간으로_나누지_않는다(words):
+    assert "209시간" not in c.calculate(f"{words} 월급 100만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
 
 
-@pytest.mark.parametrize("words", ["탄력적 근로시간제로", "선택적 근로 시간제로", "유연근무시간제로", "파트장이고", "시간제한 없이"])
+@pytest.mark.parametrize("words", ["탄력적 근로시간제로", "선택적 근로 시간제로", "유연근무시간제로", "파트장이고", "시간제한 없이", "선택시간제로", "유연 시간제로", "주 52시간제로", "주 40 시간제로", "아파트 관리사무소에서", "파트너사에서"])
 def test_시간제_근로자가_아닌_말은_그대로_계산한다(words):
     answer = c.calculate(f"{words} 월급 300만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
     assert "43,062원" in answer and c.PART_TIME_NOTE not in answer
 
 
-@pytest.mark.parametrize("who", ["관리자인데", "관리직인데", "경비원인데"])
+@pytest.mark.parametrize("who", ["관리자인데", "관리직인데", "경비원인데", "아파트 경비인데", "경비로 일하는데", "경비인데"])
 def test_가산이_적용되지_않을_수_있는_사람에게_알린다(who):
     answer, laws = c.calculate(f"{who} 연장근로 수당은 얼마인가요?")
     assert answer.startswith(c.EXEMPT_NOTE) and laws[0] == "근로기준법 제63조"
@@ -202,5 +203,13 @@ def test_임산부에게_근로의_제한을_알린다(who, premium):
     assert answer.startswith(c.PREGNANT_NOTE) and laws[0] == "근로기준법 제70조제2항"
 
 
+@pytest.mark.parametrize("words", ["법인카드 경비 처리를 하는데", "출장 경비로 받는 돈 말고", "경비 일부를 받는데"])
+def test_비용을_뜻하는_경비는_예외로_보지_않는다(words):
+    assert c.EXEMPT_NOTE not in c.calculate(f"{words} 연장근로 수당은 얼마인가요?")[0]
+
+
 def test_관리라는_말만으로는_예외로_보지_않는다():
     assert "36,000원" in c.calculate("시설관리 직원인데 시급 12,000원이고 연장근로 2시간 하면 얼마를 받나요?")[0]
+
+def test_하루_8시간제는_단시간_근로자로_보지_않는다():
+    assert c.PART_TIME_NOTE not in c.calculate("하루 8시간제로 일하는데 연장근로 수당은 얼마인가요?")[0]
