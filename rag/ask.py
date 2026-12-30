@@ -108,12 +108,37 @@ MINOR_ANSWER = (
     "18세 미만인 사람에게는 오후 10시부터 오전 6시까지와 휴일에 일을 시킬 수 없어요.\n"
     "다만 본인이 동의하고 고용노동부장관의 인가까지 받으면 예외로 일할 수 있어요."
 )
+# 촉구하고 알리는 사람은 회사이고 쓸 날을 정하지 않은 사람은 근로자인데, 모델이 주어를 자주 바꿔 쓴다.
+# 퇴사할 때의 정산과 금액은 이 조문에 없으므로 정해 둔 답을 쓰지 않는다.
+_UNUSED = r"(안 ?쓴|못 ?쓴|안 ?쓰|못 ?쓰(?!게)|안 ?썼|못 ?썼|남은|남았|남으|미사용|사용하지 ?(않|못))"
+_LEAVING = r"(퇴사|퇴직|그만|이직|사직|사표|(회사를|회사에서) ?나(가|갈|간|오|온|왔)|계약(이|기간이)? ?(끝|만료|종료))"
+_UNUSED_LEAVE = re.compile(
+    rf"^(?!.*({_LEAVING}|공고|계약서|얼마|계산|통상 ?임금|평균 ?임금|이월))"
+    rf"(?=.*(연차.*({_UNUSED}|(쓰|사용하)(라|도록).*(답|서면|문자|메일|통보|알림))|{_UNUSED}.*연차))"
+    r".*(돈|수당|보상|현금|없어지|없어져|없어진|사라|소멸|날아|어떻게)"
+)
+UNUSED_LEAVE_LAWS = (f"{LABOR} 제60조제7항", f"{LABOR} 제61조제1항", f"{LABOR} 제61조제2항")
+UNUSED_LEAVE_ANSWER = """연차는 1년 동안 쓰지 않으면 없어져요. 다만 회사 탓으로 쓰지 못한 연차는 없어지지 않아요.
+회사가 아래 두 가지를 모두 했는데도 근로자가 쓰지 않아 없어진 연차는 회사가 보상할 의무가 없어요.
+- 남은 연차가 며칠인지 알려 주고, 쓸 날을 정해 달라고 서면으로 촉구
+- 근로자가 10일 안에 쓸 날을 정하지 않으면, 회사가 쓸 날을 정해 서면으로 통보
+둘 중 하나라도 하지 않았으면 이 규정으로 보상할 의무가 없다고 할 수 없어요. 서면을 보내야 하는 때는 아래 출처의 원문에서 확인해 주세요."""
+# 그만둘 때 남은 연차의 정산은 조문에 없다. 모델은 없어진 연차의 규정으로 받는다거나 못 받는다고 단정한다.
+_LEAVE_AT_EXIT = re.compile(
+    r"^(?!.*(퇴직금|공고|계약서|얼마|계산|통상 ?임금|평균 ?임금))"
+    rf"(?=.*{_LEAVING})(?=.*(연차.*{_UNUSED}|{_UNUSED}.*연차)).*(돈|수당|보상|현금|정산|받|없어지|없어져|사라|소멸|날아|어떻게)"
+)
+LEAVE_AT_EXIT_ANSWER = """그만둘 때 남은 연차를 돈으로 정산하는지는 이 서비스가 찾은 조문에 나와 있지 않아요. 고용노동부 상담전화 1350에서 확인할 수 있어요.
+1년 동안 쓰지 않아 이미 없어진 연차는, 회사가 서면으로 사용을 촉구하고 쓸 날을 서면으로 알리는 조치를 모두 했을 때만 보상할 의무가 없어요.
+회사 탓으로 쓰지 못한 연차는 1년이 지나도 없어지지 않아요."""
 FIXED_ANSWERS = (  # (질문, 함께 보여 줄 조항, 조문과 대조해 정해 둔 답)
     (_MEAL_IN_MINIMUM, (MINIMUM_WAGE_COUNTED, MINIMUM_WAGE_RATE), MEAL_ANSWER),
     (_AVERAGE_WAGE, AVERAGE_WAGE_LAWS, AVERAGE_WAGE_ANSWER),
     (_EARLY_SEVERANCE, EARLY_SEVERANCE_LAWS, EARLY_SEVERANCE_ANSWER),
     (_NEW_MINIMUM, NEW_MINIMUM_LAWS, NEW_MINIMUM_ANSWER),
     (_MINOR_AT_NIGHT, (f"{LABOR} 제70조제2항",), MINOR_ANSWER),
+    (_UNUSED_LEAVE, UNUSED_LEAVE_LAWS, UNUSED_LEAVE_ANSWER),
+    (_LEAVE_AT_EXIT, UNUSED_LEAVE_LAWS, LEAVE_AT_EXIT_ANSWER),
 )
 
 # 짧게 일하는지 묻는 말. 짧게 일하면 보험이 적용되는 기준이 다르다.
@@ -330,6 +355,9 @@ PAY_CUT_LAW = f"{LABOR} 제95조"
 PAY_CUT_ANSWER = "취업규칙에 급여를 깎는 제재가 있어도, 한 번에 평균임금 1일분의 절반까지만 깎을 수 있고 모두 더해 한 번에 받는 임금의 10분의 1을 넘을 수 없어요."
 TRAINING_COST_LIMIT = "교육비를 돌려주기로 한 약정이 여기에 해당하는지는 이 조문만으로 알 수 없어요. 고용노동부 상담전화 1350에서 확인할 수 있어요."
 ACTUAL_DAMAGE_LIMIT = "실제로 생긴 손해를 회사가 청구할 수 있는지는 이 조문에 나와 있지 않아요."
+# 1년이 안 된 사람의 연차를 묻는 말
+_FIRST_YEAR = re.compile(r"(?=.*연차)(?=.*(며칠|몇 ?일|생기|생겨|있나|있어|없나|없어|나오|받)).*(개월|(한|두|세|석|네|넉|다섯|여섯|일곱|여덟|아홉|열|\d) ?달|신입|첫 ?해|1년 ?(미만|이 ?안|도 ?안))")
+FIRST_YEAR_LEAVE = "일한 지 1년이 안 됐으면 한 달을 개근할 때마다 연차가 1일 생겨요."
 LEAVE_EXCEPTION = "다만 휴직을 시작하려는 날의 전날까지 이 회사에서 일한 기간이 6개월 미만이면, 회사가 허용하지 않을 수 있어요."
 # 4대보험에 드는 기준을 묻는 말. 공고나 계약서에 적힌 내용을 물으면 문서대로 답하므로 뺀다.
 _NOT_ABOUT_DOCUMENT = r"^(?!.*(공고|계약서|적혀|적힌|쓰여|써 ?있)).*"
@@ -365,6 +393,8 @@ _AVERAGED_HOURS = re.compile(r"탄력|단위 ?기간|유연 ?근[로무]")
 # 모델이 자주 빠뜨리거나 섞는 조건. 조문 뒤에 붙여 모델에만 주고, 화면의 출처와 근거 확인에는 쓰지 않는다.
 _AS_ANSWERED = "법이 아니라 고용노동부의 해석이므로 '고용노동부는 ~라고 봐요'처럼 쓰고, 법에 적혀 있다고 쓰지 않는다."
 READ_WITH_CARE = {
+    f"{LABOR} 제60조제2항": "일한 지 1년이 안 된 사람이 물으면 한 달을 개근할 때마다 1일이 생긴다고 먼저 쓴다. '1개월 개근'과 '1년간 80퍼센트 출근'은 다른 조건이다. 한 달 개근을 80퍼센트 출근으로 풀어 쓰지 않는다. 1년간 80퍼센트 미만 출근한 사람도 한 달을 개근하면 1일을 받으므로, 연차가 없다고 쓰지 않는다.",
+    f"{LABOR} 제26조": "계속 근로한 기간이 3개월 미만이면 예고하지 않아도 되고 30일분 통상임금도 주지 않아도 된다. 둘 중 하나는 해야 하는 것처럼 쓰지 않는다. 3개월이 넘었으면 수습 중이어도 예고해야 한다.",
     PENALTY_CLAUSE_LAW: "회사가 위약금이나 손해배상액을 미리 정해 두는 계약을 맺을 수 없다는 조항이다. 실제로 생긴 손해를 나중에 청구할 수 있는지와 이미 쓴 교육비를 돌려주기로 한 약정의 효력은 이 조문에 없다. 그 약정이 효력이 없다거나 돈을 안 내도 된다고 쓰지 않는다.",
     f"{LABOR} 제69조": "당사자가 합의하면 1일에 1시간, 1주에 5시간을 한도로 더 일할 수 있다는 것도 함께 쓴다. '최대 8시간'처럼 더한 숫자로 바꾸지 않는다.",
     f"{LABOR} 제11조제1항": "4명 이하인 회사에도 제2항에 따라 일부 조항은 적용된다. '5명 이상에만 적용된다'고 쓰지 않고 두 항의 내용을 함께 쓴다.",
@@ -470,6 +500,7 @@ _VERDICT = re.compile(
 )
 # 모델이 자료를 이어 스스로 내린 결론은 자주 틀린다.
 _CONCLUSION = re.compile(r"^(따라서|그러므로|그래서|결론적으로|즉|그 결과)[ ,]|므로|때문에|(내용|조건)이 (돼|되|됩)|않게 (돼|되|됩)|수도 있|실제 근로관계")
+_UNDER_THREE_MONTHS = re.compile(r"(?<![\d.])[12] ?개월|(한|두) ?달|(?<!\d)\d ?주|[일이삼]주일|보름|며칠 ?(만|일|다)")
 # 고용노동부의 해석에는 결론까지 적혀 있다. 그 결론을 옮긴 "~므로"와 "따라서"는 모델이 지어낸 말이 아니다.
 _ANSWERED_SO = re.compile(r"^따라서[ ,]+|므로|때문에")
 # 해석에만 있는 기준을 법에 적혀 있다고 말하는 문장
@@ -495,10 +526,37 @@ _RIGHT_FROM_POSTING = re.compile(r"(공고|광고).{0,60}((요구|청구|주장)
 _CLAIM_PERIOD = re.compile(r"\d+ ?년 ?(이내|안|내|동안|간|까지)(에|에만|만)? ?청구")
 # (조항, 이렇게 말하려면, 함께 있어야 하는 말). 조건을 빼면 누구에게나 맞는 것처럼 읽혀 틀린다.
 _NEEDS_CONDITION = (
+    # 한 달 개근에는 80퍼센트라는 기준이 없다. 80퍼센트는 1년간 출근했을 때 15일을 주는 조건이다.
+    (
+        (f"{LABOR} 제60조",),
+        re.compile(
+            r"(개근|1 ?개월|한 ?달|매월|매달|해당 ?월|각 ?월|월별|월마다|달마다)((?!1 ?년|일 ?년|15 ?일|\d ?년).){0,30}80 ?(%|퍼센트) ?(이상|를? ?넘)(?!.{0,25}15 ?일)"
+            r"|80 ?(%|퍼센트) ?이상 ?(출근)?[^,.]{0,6}(하고|하며|하면서|이고|및|과|와)[^,.]{0,4}개근"
+            r"|80 ?(%|퍼센트) ?(미만|이하|에 못)((?!15 ?일|개근).){0,30}(않|없|못 ?받|0 ?일)"
+        ),
+        re.compile(r"(?!)"),
+    ),
+    # 쓸 날을 정하지 않은 사람이 근로자일 때의 규정이다. 모델이 "사용자가 정하지 않으면"이라고 바꿔 쓴다.
+    (
+        (f"{LABOR} 제60조제7항", f"{LABOR} 제61조"),
+        re.compile(r"(사용자|회사|사업주)(가|는|에서)((?!근로자|직원|본인).){0,60}(정하|지정하|답하|응하)지 ?않"),
+        re.compile(r"(?!)"),
+    ),
+    # 3개월 미만이면 예고도, 30일분 통상임금도 필요하지 않다.
+    (
+        (f"{LABOR} 제26조",),
+        re.compile(
+            r"(3|세|석) ?(개월|달) ?(미만|이 ?안|이 ?되지)((?!아니|이상|넘|지나).){0,50}(통상 ?임금|수당)(만|을|를)? ?.{0,6}"
+            r"((지급하|주)면 ?(돼|되|된|충분)|(지급해|줘|주어)야|받을 수 있|받아요)"
+        ),
+        re.compile(r"(?!)"),
+    ),
     # 미리 정해 두는 계약을 금지할 뿐, 실제 손해를 청구할 수 있는지와 이미 맺은 약정의 효력은 정하지 않는다.
     (
         (PENALTY_CLAUSE_LAW,),
-        re.compile(r"무효|효력이 ?없|효력을 ?잃|(안 ?내|내지 ?않|물어내지 ?않|갚지 ?않|돌려주지 ?않|배상하지 ?않).{0,3}도 ?(돼|되|됩|된)|청구(할|하실)? ?수 ?없|청구하지 ?못|(의무|책임)(가|는|이|은|도)? ?없"),
+        # 교육비를 돌려주기로 한 약정이 금지되는 계약인지는 어느 쪽으로도 말하지 않는다
+        re.compile(rf"({_TRAINING_COST}|교육비).{{0,30}}(대상|해당|적용|포함|금지|위약).{{0,12}}(아니|아닙|않|없|돼|되|됩|해요|합니다|이에요|입니다)|"
+                   r"무효|효력이 ?없|효력을 ?잃|(안 ?내|내지 ?않|물어내지 ?않|갚지 ?않|돌려주지 ?않|배상하지 ?않).{0,3}도 ?(돼|되|됩|된)|청구(할|하실)? ?수 ?없|청구하지 ?못|(의무|책임)(가|는|이|은|도)? ?없"),
         re.compile(r"(?!)"),
     ),
     # 6개월을 세는 기준은 신청한 날이 아니라 휴직을 시작하려는 날이다.
@@ -902,6 +960,9 @@ def _is_supported(
         if _SAID_IN_LAW.search(text):
             return False
         concluded = _ANSWERED_SO.sub("", concluded)
+    # 질문에 두 달 일했다고 적혀 있으면 "3개월 미만이므로"는 지어낸 결론이 아니다.
+    if _UNDER_THREE_MONTHS.search(question) and any(laws[ref].title == f"{LABOR} 제26조" for ref in sentence.refs if ref in laws):
+        concluded = re.sub(r"(3|세|석) ?(개월|달) ?미만((?!이상).){0,8}(므로|때문에)", "", concluded)
     if all(ref in laws and laws[ref].title.startswith(_INSURANCE_NAMES) for ref in sentence.refs):
         concluded = _COVERED_SO.sub("", text)
     if _VERDICT.search(judged) or _CONCLUSION.search(concluded) or any(rule.search(text) for rule in (_ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT, _RIGHT_FROM_POSTING, _CONSENT_OVER_LIMIT)):
@@ -1261,7 +1322,8 @@ def _find_answer(question: str, to_calculate: str, posting: str, contract: str, 
     for words, titles, fixed in FIXED_ANSWERS:
         if words.search(question):
             laws = get_laws(list(titles))
-            if len(laws) == len(titles):  # 조항이 하나라도 없는 벡터 DB에서는 근거를 다 보여 줄 수 없다
+            # 조항이 하나라도 없는 벡터 DB에서는 근거를 다 보여 줄 수 없다. 회사 규모에 적용되지 않는 조항으로도 답하지 않는다
+            if len(laws) == len(titles) and all(law.min_employees <= employees for law in laws):
                 return _result(fixed, [law.as_source() for law in laws])
 
     always = get_laws([title for words, titles in ALWAYS_READ if re.search(words, question) for title in titles])
@@ -1278,6 +1340,11 @@ def _find_answer(question: str, to_calculate: str, posting: str, contract: str, 
         if law.title == f"{EQUALITY} 시행령 제10조" and law in always and law not in used and answer:
             answer.append(LEAVE_EXCEPTION)  # "허용해야 해요"만 남으면 입사한 지 얼마 안 된 사람에게 틀린 답이 된다
             used.append(law)
+    for law in laws:
+        # 개근을 잘못 풀어 쓴 문장이 빠지거나 80퍼센트만 말하면, 첫해에 며칠이 생기는지가 답에서 없어진다
+        if law.title == f"{LABOR} 제60조제2항" and _FIRST_YEAR.search(question) and not any("개근" in text for text in answer):
+            answer.insert(0, FIRST_YEAR_LEAVE)
+            used += [law] if law not in used else []
     fined = re.search(_COMPANY_FINE, question)
     if any(law.title == PENALTY_CLAUSE_LAW for law in laws) and (fined or re.search(_PAYS_BACK, question)):
         penalty = next(law for law in laws if law.title == PENALTY_CLAUSE_LAW)
