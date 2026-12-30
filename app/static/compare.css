@@ -1,4 +1,4 @@
-/* 비교 결과 화면(계약서, 자소서). 배치는 팀의 시연 화면, 색은 '밤의 책상'(짙은 녹색 위에 밝은 문서)이다. */
+/* 비교 결과 화면(계약서, 자소서). 색은 '밤의 책상'(짙은 녹색 위에 밝은 문서)이다. */
 .k-bad { --color: #a01522; --bg: #ffd3d0; }
 .k-yellow { --color: #665000; --bg: #fff09c; }
 .k-info { --color: #1e4d8c; --bg: #dbe9fb; }
@@ -9,68 +9,102 @@
 #view-result .notice { padding: 0; color: var(--sub); background: none; }
 
 #compare { overflow-wrap: anywhere; }
-#compare .panel { margin-bottom: 48px; border: 0; background: none; }
-#compare .panel > h2 { display: none; }
-#cmp-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
-#cmp-kinds button { padding: 5px 16px; border-radius: 99px; color: var(--color); background: var(--bg); font-weight: 700; }
+#compare .panel { border: 0; background: none; }
+#cmp-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 20px 0 6px; }
+#cmp-head h2 { color: #fff; font-size: 24px; line-height: 32px; }
+#cmp-kinds { display: flex; flex-wrap: wrap; gap: 10px; }
+#cmp-kinds button { min-height: 44px; padding: 0 20px; font-size: 16px; border-radius: 99px; color: var(--color); background: var(--bg); font-weight: 700; }
 #cmp-kinds button:disabled { color: #b9d0c3; background: #195238; cursor: not-allowed; }
 #cmp-kinds button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--night), 0 0 0 5px var(--moon); }
-#cmp-docs, #cmp-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
-#cmp-docs { margin-top: 20px; }
-
-.cmp-box { --sub: #5b665f; border-radius: 3px; color: #1d211e; background: var(--paper); }
+#cmp-docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+#view-result { gap: 16px; margin-top: -20px; padding-top: 0; }
+#cmp-docs .paper { padding: 24px 32px; }
+#cmp-docs .paper header { flex-direction: row; align-items: baseline; justify-content: space-between; margin-bottom: 12px; padding-bottom: 10px; }
+#cmp-docs .paper h3 { font-size: 22px; line-height: 32px; letter-spacing: 3px; }
 .cmp-doc { max-height: 640px; overflow-y: auto; font-size: 15px; line-height: 2; white-space: pre-wrap; }
 .cmp-notes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 15px; }
 .cmp-notes:empty { display: none; }
+.cmp-rest { min-height: 44px; color: var(--primary); font-weight: 600; text-decoration: underline; }
 
-.cmp-mark { padding: 2px 3px; border-radius: 3px; color: var(--color); background: var(--bg); cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.cmp-mark { margin: 0 2px; padding: 2px 3px; border-radius: 3px; color: var(--color); background: var(--bg); cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .cmp-mark::before { content: attr(data-kind); margin-right: 5px; padding: 0 5px; border-radius: 3px; color: #fff; background: var(--color); font-size: 12px; font-weight: 700; }
 .cmp-mark[aria-pressed="true"] { box-shadow: 0 0 0 2px #d9a92b; font-weight: 700; }
 .cmp-mark.dim { opacity: .8; }
 
-/* 조건 카드 */
-#cmp-columns { margin-bottom: 20px; }
-#cmp-columns h2 { margin-bottom: 14px; color: #fff; font-size: 24px; line-height: 32px; }
-.cmp-card { display: block; width: 100%; margin-bottom: 14px; padding: 18px 20px; border: 1px solid #2f6349; border-radius: 14px; background: #115035; }
-.cmp-card:hover { background: #185c3f; }
-.cmp-title { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font: 700 19px/28px var(--serif); }
+/* 조건 카드. 누르면 제자리에서 설명이 펼쳐진다. 아래쪽은 말풍선 버튼 자리로 비워 둔다 */
+.cmp-card { margin-bottom: 10px; border-radius: 12px; background: #115035; overflow: hidden; scroll-margin: 16px 0 104px; }
+.cmp-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 4fr) 20px; align-items: center; gap: 20px; width: 100%; min-height: 72px; padding: 12px 22px; font-size: 16px; line-height: 24px; }
+.cmp-row:hover { background: #185c3f; }
+.on-night main .cmp-row:focus-visible { outline: 3px solid var(--moon); outline-offset: -3px; border-radius: 12px; }
+.cmp-row::after { content: "+"; font-size: 24px; }
+.cmp-title { display: flex; align-items: center; gap: 12px; font: 700 19px/28px var(--serif); }
 .cmp-badge { flex: none; font-family: "Pretendard", sans-serif; padding: 1px 10px; border-radius: 99px; color: var(--color); background: var(--bg); font-size: 14px; font-weight: 700; }
-.cmp-more { margin-left: auto; color: var(--moon); font-size: 22px; line-height: 1; }
-.cmp-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.cmp-pair > span { padding: 8px 12px; border-radius: 8px; background: var(--night); font-size: 15px; }
-.cmp-pair > span:last-child { color: #fff; font-weight: 700; }
-.cmp-pair small { display: block; color: #b9d0c3; font-size: 13px; font-weight: 400; }
-.cmp-reason { display: block; margin-top: 10px; color: #cfe0d5; }
-.cmp-card[aria-pressed="true"] { border-color: #ebdfb9; color: #2a2408; background: #ebdfb9; box-shadow: 0 0 24px #f6df9a26; }
-.cmp-card[aria-pressed="true"] .cmp-pair > span { background: #faf5e4; }
-.cmp-card[aria-pressed="true"] .cmp-pair > span:last-child { color: var(--color); }
-.cmp-card[aria-pressed="true"] :is(.cmp-pair small, .cmp-reason) { color: #4f4519; }
-.cmp-card[aria-pressed="true"] .cmp-more { color: inherit; }
+.cmp-side small { display: block; color: #b9d0c3; font-size: 14px; line-height: 22px; }
+.cmp-side:last-child > span { color: #fff; font-weight: 700; }
+.cmp-row[aria-expanded="true"] { color: #1d211e; background: #fbf0c9; }
+.cmp-row[aria-expanded="true"]::after { content: "−"; }
+.cmp-row[aria-expanded="true"] small { color: #4f4519; }
+.cmp-row[aria-expanded="true"] .cmp-side:last-child > span { color: var(--color); }
+.on-night main .cmp-row[aria-expanded="true"]:focus-visible { outline-color: var(--primary); }
 
-/* 고른 카드의 설명. 긴 카드 목록을 내려도 옆에 따라온다. 아래쪽은 말풍선 버튼 자리로 비워 둔다 */
-#cmp-detail { position: sticky; top: 16px; max-height: calc(100vh - 120px); overflow-y: auto; scroll-margin: 16px 0 104px; }
-.cmp-guide { display: grid; place-items: center; min-height: 260px; padding: 24px; border: 1px dashed #5d8a73; border-radius: 14px; color: #cfe0d5; font-size: 16px; text-align: center; }
-.small-only { display: none; }
-.cmp-box { margin-bottom: 14px; padding: 28px 32px; }
-.cmp-box h4 { margin: 0 0 14px; font-size: 22px; line-height: 30px; }
-.cmp-request { margin-bottom: 16px; padding: 14px 18px; border-radius: 10px; background: #fbf0c9; font-size: 16px; line-height: 26px; }
-p.cmp-request { margin-bottom: 0; }
-.cmp-request strong { color: #04432a; font-size: 14px; }
-.cmp-request button { margin-top: 8px; padding: 3px 12px; border: 1px solid #cfc49a; border-radius: 5px; background: #fff; font-size: 14px; line-height: 22px; }
-.cmp-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 12px 0 8px; }
-.cmp-quote { max-height: 190px; overflow-y: auto; margin-bottom: 8px; font-size: 15px; line-height: 27px; white-space: pre-wrap; }
-.cmp-box a { color: #04432a; font-weight: 600; }
-#cmp-others summary { font: 700 17px/26px var(--serif); cursor: pointer; }
+.cmp-detail { --sub: #4f4519; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 28px; padding: 18px 22px 22px; border-top: 1px solid #dccf9f; color: #1d211e; background: #fbf0c9; }
+.on-night main .cmp-detail :focus-visible { outline-color: var(--primary); }
+.cmp-detail > :only-child { grid-column: 1 / -1; }
+.cmp-detail small { display: block; margin-bottom: 4px; color: var(--sub); font-size: 15px; line-height: 24px; }
+.cmp-detail p { font-size: 16px; line-height: 28px; }
+.cmp-detail p + small { margin-top: 18px; }
+.cmp-detail strong { font-size: 16px; line-height: 26px; }
+.cmp-detail .note { font-size: 15px; line-height: 25px; }
+.cmp-detail .text-btn, .on-night main .cmp-detail .text-btn:hover { min-height: 44px; color: var(--primary); font-size: 15px; text-decoration: underline; }
+.cmp-detail .cmp-ask { font-size: 18px; line-height: 30px; font-weight: 600; }
+.cmp-copy { min-height: 44px; margin-top: 12px; padding: 0 18px; border-radius: 99px; color: #fff; background: var(--night); font-size: 16px; font-weight: 600; }
+.cmp-copy:hover { background: #1b5e3f; }
+.cmp-law { margin-bottom: 14px; }
+.cmp-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; font-size: 16px; line-height: 26px; }
+.cmp-quote { max-height: 320px; overflow-y: auto; margin: 2px 0; font-size: 15px; line-height: 25px; white-space: pre-wrap; }
+.cmp-law a { color: #04432a; font-size: 15px; font-weight: 600; }
+:is(#cmp-others, #cmp-skipped) summary { padding: 10px 0; font: 700 17px/26px var(--serif); cursor: pointer; }
+#cmp-skipped p { color: var(--sub); font-size: 15px; line-height: 26px; }
 #cmp-others ul { margin: 10px 0 0; padding: 0; list-style: none; }
 #cmp-others li { padding: 3px 0; }
 #cmp-others .cmp-badge { margin-right: 8px; }
 
+/* 자소서 결과. 원문 두 장과 버튼은 계약서와 같고, 고른 요건만 선으로 잇는다 */
+#headline-kinds { margin-top: 2px; color: var(--sub); font-size: 17px; line-height: 26px; }
+.for-resume .cmp-notes { align-items: center; }
+.for-resume .cmp-mark[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--color); font-weight: inherit; } /* 굵게 하면 줄바꿈이 바뀌어 글이 움직인다 */
+.for-resume :is(#cmp-docs, #cmp-head) { position: relative; } /* 연결선의 기준. 문서의 그림자가 아래 제목을 덮지 않게 둘 다 둔다 */
+.need-line { --line: var(--color); position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.need-line.k-good { --line: #16804c; }
+.need-line.k-yellow { --line: #b98500; }
+.need-line.k-bad { --line: #cf2f3b; }
+.need-line path { fill: none; stroke: var(--line); stroke-width: 2.5; stroke-linejoin: round; }
+.need-line .halo { stroke: var(--paper); stroke-width: 6; }
+.need-line.none path:not(.halo) { stroke-dasharray: 7 5; }
+.need-line circle { fill: var(--line); stroke: var(--paper); stroke-width: 1.5; }
+
+/* 자소서 다듬기: 계약서에서 펼친 카드와 같은 모양에 이전·다음 버튼을 단다 */
+.need { background: #fbf0c9; }
+.need .cmp-detail { border-top: 0; }
+.need-name { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4px 12px; }
+.need-name h3 { font-size: 21px; line-height: 30px; }
+.cmp-detail .need-name small { margin: 0; }
+.need-none { color: var(--color); font-weight: 600; }
+.need-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 22px; border-top: 1px solid #dccf9f; color: #4f4519; background: #fbf0c9; font-size: 15px; line-height: 24px; }
+.need-nav { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+.need-move { min-height: 44px; padding: 0 18px; border-radius: 99px; color: #fff; background: var(--night); font-size: 16px; font-weight: 600; }
+.need-move:hover { background: #1b5e3f; }
+.need-move:disabled { color: #6b6033; background: #ece0b4; cursor: default; }
+.on-night main .need-move:focus-visible { outline-color: var(--primary); }
+
 @media (max-width: 800px) {
-  #cmp-docs, #cmp-columns { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .cmp-box { padding: 20px; }
+  #cmp-docs { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  #cmp-docs .paper { padding: 20px; }
   .cmp-doc { max-height: none; }
-  #cmp-detail { position: static; max-height: none; }
-  .cmp-guide { min-height: 140px; }
-  .wide-only { display: none; }
-  .small-only { display: inline; }
+  .cmp-row { position: relative; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 8px 16px; padding: 14px 16px; }
+  .cmp-title { grid-column: 1 / -1; padding-right: 28px; }
+  .cmp-row::after { position: absolute; top: 14px; right: 16px; }
+  .cmp-detail { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .need-foot { padding: 14px 16px; }
+  .need-nav { width: 100%; justify-content: space-between; }
 }

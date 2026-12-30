@@ -11,6 +11,7 @@ from rag.compare import (
     UNKNOWN_SIZE_WARNING,
     compare_contract,
 )
+from rag.extract import Condition
 from rag.llm import ModelConnectionError, ModelFormatError
 from rag.schema import CHECK_STATUSES, SIZE_TO_EMPLOYEES, STATUSES, CompareResult, Source
 from rag.search import RERANK_SKIPPED, LawSearch
@@ -182,6 +183,45 @@ def test_식대가_없어지고_다른_수당이_생기면_좋아졌다고_하�
     monkeypatch.setitem(VERDICTS, "식대", "우대")
     contract = CONTRACT.replace("식대 월 8만 원", "교통비 월 2만 원")
     assert by_category(compare_contract(POSTING, contract, "5~29명"))["식대"]["status"] == "재확인"
+
+
+@pytest.mark.parametrize("wage", ["월급", "기본급"])
+def test_식대를_임금에_포함한다는_원문이_있으면_금액만_보고_같다고_하지_않는다(
+    model, monkeypatch, wage
+):
+    # 뽑은 값에는 금액만 남고 "포함"은 원문 문장에만 있다.
+    monkeypatch.setitem(VERDICTS, "식대", "불리")
+    posting = {"식대": Condition("식대 월 5만 원", "식대 월 5만 원 별도 지급")}
+    contract = {"식대": Condition("식대 월 50,000원", f"식대 월 50,000원({wage}에 포함)")}
+    assert compare._decide(posting, contract, 5)["식대"] == "불리"
+
+
+@pytest.mark.parametrize("words", ["식대 월 5만 원은 월급에 산입", "월급에 식대 월 5만 원이 들어 있음", "식대 월 5만 원을 합산한 월급"])
+def test_포함과_뜻이_같은_말도_금액만_보고_같다고_하지_않는다(model, monkeypatch, words):
+    monkeypatch.setitem(VERDICTS, "식대", "불리")
+    posting = {"식대": Condition("식대 월 5만 원", "식대 월 5만 원 별도 지급")}
+    contract = {"식대": Condition("식대 월 5만 원", words)}
+    assert compare._decide(posting, contract, 5)["식대"] == "불리"
+
+
+def test_포함한다는_문장이_똑같으면_모델에_묻지_않고_일치다(model):
+    posting = {"식대": Condition("식대 월 5만 원", "식대 월 5만 원(월급에 포함)")}
+    contract = {"식대": Condition("식대 월 5만 원", "식대 월 5만원 (월급에 포함)")}
+    assert compare._decide(posting, contract, 5)["식대"] == "일치"
+    assert model.calls == []
+
+
+def test_정해지지_않은_말은_똑같아도_모델에_묻는다(model, monkeypatch):
+    monkeypatch.setitem(VERDICTS, "식대", "재확인")
+    same = Condition("식대 월 5만 원", "식대 월 5만 원, 월급 포함 여부는 협의")
+    assert compare._decide({"식대": same}, {"식대": same}, 5)["식대"] == "재확인"
+
+
+def test_식대를_따로_주면_모델에_묻지_않고_금액으로_비교한다(model):
+    posting = {"식대": Condition("식대 월 5만 원", "식대 월 5만 원 별도 지급")}
+    contract = {"식대": Condition("식대 월 50,000원", "식대 월 50,000원(월급과 별도 지급)")}
+    assert compare._decide(posting, contract, 5)["식대"] == "일치"
+    assert model.calls == []
 
 
 def test_계약서에만_있고_없음이라고_적힌_수당은_뺀다(searches):

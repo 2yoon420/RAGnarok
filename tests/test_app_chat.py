@@ -16,14 +16,14 @@ HISTORY = [{"question": "직원 3명인 회사도 연차가 있나요?", "answer
 def model(monkeypatch):
     """받은 글을 users에, rag/ask.py가 받은 질문을 asked에 남긴다. 모델은 reply를 답한다."""
     class Fake:
-        reply = ""
+        reply, choices = "", []
 
     fake = Fake()
     fake.users, fake.asked = [], []
 
     def ask_json(task, system, user, schema, think=False):
         fake.users.append(user)
-        return schema(question=fake.reply)
+        return schema(missing="", question=fake.reply, choices=fake.choices)
 
     def answer_question(question, posting, contract, company_size):
         fake.asked.append((question, posting, contract, company_size))
@@ -64,6 +64,223 @@ def test_믿을_수_없게_고치면_원래_질문을_쓴다(model, reply):
     model.reply = reply
     assert ask("그럼 5명이면요?")["understood"] is None
     assert model.asked[0][0] == "그럼 5명이면요?"
+
+
+@pytest.mark.parametrize("question, reply", [
+    ("식대는 최저임금에 들어가나요?", "식사 제공은 최저임금에 포함되나요?"),
+    ("휴게시간은 월급에 들어가나요?", "휴식은 월급에 들어가나요?"),
+    ("그럼 상여금도 퇴직금에 들어가요?", "수습 기간의 보너스도 퇴직금에 들어가나요?"),
+    # 예, 아니요를 묻는데 다른 것을 묻는 질문으로 바꾼 것. 실제 모델이 고친 그대로다
+    ("위약금을 내야 하나요?", "위약금은 어떤 경우에 내야 하나요?"),
+    ("위약금을 내야 하나요?", "계약을 위반하면 위약금을 내야 하나요?"),
+    ("위약금을 내야 하나요?", "계약을 해지할 경우 위약금을 내야 하나요?"),
+    ("거기 말고 다른 데서도 일하나요?", "다른 근무지는 어디인가요?"),
+    # 실제 모델이 깨뜨린 문장
+    ("위약금을 내야 하나요?", "위약금을 내야 하는지 여부와 가능"),
+    ("4명이면요?", "4명인 경우 연장근근근근근근...???"),
+    ("교통비도 최저시급에 포함되나요?", "교통비도 최저시급에 앞서 언급된 퇴직금과 관련된 내용에 포함되나요?")])
+def test_원래_낱말을_다른_말로_바꾸면_원래_질문을_쓴다(model, question, reply):
+    model.reply = reply
+    assert ask(question)["understood"] is None
+    assert model.asked[0][0] == question
+    assert len(model.users) == 2
+
+
+def test_잘못_고치면_이유를_알려_주고_한_번만_더_고친다(model, monkeypatch):
+    replies = iter(["보너스는 언제 받나요?", "직원 3명인 회사의 상여금은 언제 받나요?"])
+    users = []
+
+    def ask_json(task, system, user, schema, think=False):
+        users.append(user)
+        return schema(missing="", question=next(replies), choices=[])
+
+    monkeypatch.setattr(llm, "ask_json", ask_json)
+    assert ask("상여금은 언제 받나요?")["understood"] == "직원 3명인 회사의 상여금은 언제 받나요?"
+    assert "상여금" in users[1].split("쓸 수 없었다")[1] and "쓸 수 없었다" not in users[0]
+
+
+@pytest.mark.parametrize("question, reply", [
+    # 앞의 두 답은 실제 모델이 고친 그대로다. "개월이"를 낱말로 보면 버려진다
+    ("몇 개월이에요?", "수습 기간은 몇 개월인가요?"),
+    ("며칠이에요?", "연차 일수는 며칠인가요?"),
+    ("수당은 얼마인가요?", "야근 수당은 얼마예요?"),
+    ("거기 말고 다른 데서도 일하나요?", "근무지가 본점 외에 다른 장소에서도 일하나요?"),
+    ("그럼 5명이면요?", "직원 5명인 회사의 연차는 어떻게 되나요?"),
+    ("4명이면요?", "4명인 회사는 연차가 어떻게 되나요?"),
+    ("알바도 받을 수 있어요?", "알바도 주휴수당을 받을 수 있나요?"),
+    ("그 전에 나가도 되나요?", "계약 기간 중에 그만두어도 되나요?"),
+    ("그럼 그때 월급은요?", "수습 기간의 월급은 얼마인가요?"),
+    ("그 회사는 연차가 있나요?", "직원 3명인 곳은 연차가 있나요?"),
+    ("그런 경우에는 어떻게 하나요?", "계약서를 못 받으면 어떻게 하나요?"),
+    ("그거는 언제 받아요?", "퇴직금은 언제 받아요?"),
+    ("수습기간에는 얼마 받아요?", "수습 기간에는 월급을 얼마 받아요?"),
+    ("회사에서는 언제 줘요?", "회사는 퇴직금을 언제 줘요?")])
+def test_앞_대화를_가리키는_말만_바꾸면_고친_질문을_쓴다(model, question, reply):
+    model.reply = reply
+    talk = [{"question": "계약서에 수습 기간이 있나요?", "answer": "네"}, *HISTORY]
+    assert ask(question, talk)["understood"] == model.asked[0][0] == reply
+
+
+def test_고치는_모델의_답이_형식에_맞지_않으면_원래_질문을_쓴다(model, monkeypatch):
+    def broken(*args, **kwargs):
+        raise llm.ModelFormatError("형식이 다름")
+
+    monkeypatch.setattr(llm, "ask_json", broken)
+    assert ask("그럼 5명이면요?")["understood"] is None
+    assert model.asked[0][0] == "그럼 5명이면요?"
+
+
+def test_대화에_나온_조건은_넣어도_된다(model):
+    model.reply = "야근할 때 교통비는 그대로 나와요?"
+    assert ask("교통비는 그대로 나와요?", [{"question": "야근하면 수당을 주나요?", "answer": "네"}])["understood"] == model.reply
+
+
+def test_지시문의_예시를_베끼면_쓰지_않는다(model):
+    model.reply = "기숙사 월세는 얼마인가요?"
+    assert ask("그럼 월세는요?")["understood"] is None
+    assert ask("그럼 월세는요?", [{"question": "기숙사가 있나요?", "answer": "네"}])["understood"] == model.reply
+
+
+@pytest.mark.parametrize("question, calls", [
+    ("그거 매달 나오는 월급에 포함돼요?", 2), ("그때 회사가 정한 월급도 그대로 나와요?", 2),
+    # 주제가 빠졌는지는 모델에 맡긴다. 코드로 의심하면 멀쩡한 질문을 다시 고치게 된다
+    ("해고할 때 미리 알려야 하나요?", 1), ("식대는 최저임금에 들어가나요?", 1), ("그럼 퇴직금은 언제 받나요?", 1)])
+def test_앞_대화를_가리키는_말이_남으면_한_번_더_고친다(model, question, calls):
+    model.reply = question
+    assert ask(question)["understood"] is None
+    assert len(model.users) == calls
+
+
+CHOICES = ["휴게시간에도 돈이 나와요?", "쉬는 날에도 돈이 나와요?"]
+
+
+PROBATION = [{"question": "계약서에 수습 기간이 3개월인가요?", "answer": "네, 3개월이에요."}]
+WEEKLY = [{"question": "주 15시간 일하면 주휴수당이 있나요?", "answer": "네"}]
+
+
+@pytest.mark.parametrize("talk, question, reply, reason", [
+    (PROBATION, "그럼 3개월이면요?", "수습 기간이 3년이면 어떻게 되나요?", "단위"),
+    (PROBATION, "수습 월급은 얼마인가요?", "수습 기간 3년의 수습 월급은 얼마인가요?", "단위"),  # 앞 대화의 숫자
+    (HISTORY, "그럼 5명이면요?", "직원 3명인 회사의 연차는 어떻게 되나요?", "5명"),
+    (HISTORY, "그럼 5명이면요?", "직원 3명인 회사가 5명이면 연차가 있나요?", "섞었다"),
+    (HISTORY, "그럼 5명 미만이면요?", "직원 5명 이상인 회사도 연차가 있나요?", "5명 미만"),
+    (WEEKLY, "주 15시간이면 연차도 있나요?", "월 15시간이면 연차도 있나요?", "기준 기간"),
+    (WEEKLY, "그럼 휴일도 있나요?", "월 15시간 일하면 휴일도 있나요?", "기준 기간"),  # 앞 대화의 기준
+    (WEEKLY, "하루 15시간이면요?", "주 15시간 일하면 주휴수당이 있나요?", "기준 기간")])
+def test_숫자의_뜻이_바뀌면_이유를_알려_다시_고치고_그래도_바뀌면_원래_질문을_쓴다(model, talk, question, reply, reason):
+    model.reply = reply
+    assert ask(question, talk)["understood"] is None
+    assert model.asked[0][0] == question and len(model.users) == 2  # 호출은 전과 같이 두 번까지다
+    assert reason in model.users[1].split("쓸 수 없었다")[1]
+
+
+@pytest.mark.parametrize("talk, question, reply", [
+    (HISTORY, "그럼 5명이면요?", "직원 5명인 회사도 연차가 있나요?"),
+    (HISTORY, "5인 미만이면요?", "직원 5명 미만인 회사도 연차가 있나요?"),
+    (HISTORY, "그럼 5명 안 되면요?", "직원 5명 미만인 회사도 연차가 있나요?"),
+    (HISTORY, "10명 넘으면요?", "직원이 10명을 초과하면 연차가 있나요?"),
+    (HISTORY, "직원이 3명에서 5명으로 늘면요?", "직원이 3명에서 5명으로 늘면 연차가 있나요?"),
+    (HISTORY, "그럼 5명이면 뭐가 달라요?", "직원 3명과 5명인 회사의 연차는 뭐가 달라요?"),
+    (PROBATION, "그럼 6개월이면요?", "수습 기간이 6개월이면 어떻게 되나요?"),
+    (PROBATION, "6달이면요?", "수습 기간이 6개월이면 어떻게 되나요?"),
+    (PROBATION, "그때 월급은요?", "수습 기간 3개월의 월급은 얼마인가요?"),
+    (PROBATION, "1개월만 하고 그만두면요?", "수습 기간 3개월 중 1개월만 하고 그만두면 어떻게 되나요?"),
+    (PROBATION, "9시부터 6시까지면요?", "수습 때 9시부터 6시까지 일하면 어떻게 되나요?"),
+    (PROBATION, "90퍼센트만 줘도 돼요?", "수습 기간에 90%만 줘도 되나요?"),
+    (PROBATION, "300만 원이면요?", "수습 월급이 300만원이면 어떻게 되나요?"),
+    (WEEKLY, "그럼 20시간이면요?", "주 20시간 일하면 주휴수당이 있나요?"),
+    (WEEKLY, "월 60시간이면요?", "월 60시간 일하면 주휴수당이 있나요?"),
+    (WEEKLY, "월 200만원 받아도요?", "월급을 200만원 받아도 주휴수당이 있나요?"),
+    (WEEKLY, "1년 3개월 일하면요?", "1년 3개월 일하면 주휴수당이 있나요?")])
+def test_숫자가_있는_정상_후속_질문은_한_번에_고친다(model, talk, question, reply):
+    model.reply = reply
+    assert ask(question, talk)["understood"] == model.asked[0][0] == reply
+    assert len(model.users) == 1
+
+
+def test_짧은_질문이_여러_뜻이면_답을_찾지_않고_되묻는다(model):
+    model.reply, model.choices = "휴게시간에도 돈이 나와요?", CHOICES
+    result = ask("돈은 나와요?")
+    assert result["notice"].startswith(chat.ASK_BACK) and all(choice in result["notice"] for choice in CHOICES)
+    assert (result["answer"], result["sources"], model.asked) == (None, [], [])
+
+
+@pytest.mark.parametrize("question, choices", [
+    ("얼마나 나와요?", CHOICES[:1]), ("얼마나 나와요?", [CHOICES[0], "직원 30명이면 돈이 나와요?"]),
+    ("얼마나 나와요?", [CHOICES[0], "기숙사에 들어가면 돈을 내나요?"]), ("회사가 쉬는 시간에도 돈을 주나요?", CHOICES)])
+def test_고를_것이_하나거나_질문이_길면_되묻지_않는다(model, question, choices):
+    model.reply, model.choices = question, choices
+    assert ask(question).get("notice") is None and len(model.asked) == 1
+
+
+@pytest.mark.parametrize("question, reply, asks", [
+    ("월급은요?", "월급은 얼마인가요?", True), ("알바도 돼요?", "알바도 가능한가요?", True), ("돈은 나와요?", "돈은 나와요?", True),
+    ("월급은요?", "직원 3명인 회사의 월급은 얼마인가요?", False), ("알바도 돼요?", "알바도 연차를 쓸 수 있나요?", False),
+    ("월급은 언제 나와요?", "월급은 언제 나와요?", False), ("얼마예요?", "월급은 얼마인가요?", True),
+    ("어디서 일해요?", "어디서 일해요?", False), ("며칠이에요?", "연차는 며칠인가요?", False)])
+def test_여러_뜻인_짧은_질문을_앞_대화와_잇지_못하면_되묻는다(model, question, reply, asks):
+    model.reply = reply
+    result = ask(question)
+    assert bool(result.get("notice")) is asks and bool(model.asked) is not asks
+    assert not asks or (reply in result["notice"]) is (reply != question)
+
+
+def test_대화에_없는_조건을_지어낸_선택지로는_되묻지_않는다(model):
+    model.reply = "위약금을 내야 하나요?"
+    model.choices = ["계약을 해지하면 위약금을 내야 하나요?", "근무지를 변경하면 위약금을 내야 하나요?"]
+    assert ask("위약금을 내야 하나요?").get("notice") is None
+
+
+def test_되물은_뒤에는_또_되묻지_않고_합쳐서_답한다(model):
+    model.reply, model.choices = "휴게시간에도 돈이 나와요?", CHOICES
+    asked_back = ask("돈은 나와요?")["notice"]
+    result = ask("휴게시간이요", [{"question": "돈은 나와요?", "answer": asked_back}])
+    assert result["understood"] == model.reply
+    assert asked_back in model.users[1]
+
+
+def test_원래대로는_주제가_아니어서_바뀌어도_고친_질문을_쓴다(model):
+    model.reply = "수습 기간이 끝나면 원래 월급을 주나요?"
+    talk = [{"question": "수습 때 월급을 깎을 수 있나요?", "answer": "네"}]
+    assert ask("끝나면 원래대로 줘요?", talk)["understood"] == model.reply
+    assert len(model.users) == 1
+
+
+def test_되물은_말에_낱말로_답하면_앞의_질문과_합친다(model):
+    model.reply = "퇴직금은 얼마인가요?"
+    turn = {"question": "얼마예요?", "answer": f"{chat.ASK_BACK} 예를 들어 주제를 함께 적어 주세요."}
+    assert ask("퇴직금이요", [turn])["understood"] == model.reply
+    assert len(model.users) == 1
+
+
+def test_되물은_말에_답해도_앞에서_묻던_내용은_바꾸지_않는다(model):
+    model.reply = "휴게시간은 얼마인가요?"
+    result = ask("휴게시간이요", [{"question": "돈은 나와요?", "answer": f"{chat.ASK_BACK} 이런 질문인가요?"}])
+    assert result["understood"] is None and len(model.users) == 2
+
+
+def test_주제가_없는_선택지는_보여_주지_않는다(model):
+    model.reply = "무엇의 가격인가요?"
+    assert "무엇의" not in ask("얼마예요?")["notice"]
+
+
+def test_앞_대화를_가리키는_짧은_질문을_고치지_못하면_되묻는다(model):
+    model.reply = "그거 돼요?"
+    assert ask("그거 돼요?")["notice"].startswith(chat.ASK_BACK) and model.asked == []
+
+
+@pytest.mark.parametrize("question, asks", [
+    ("얼마예요?", True), ("월급은요?", True), ("그거 돼요?", True), ("몇 개월이에요?", True),
+    ("언제 월급 주나요?", False), ("어디서 일해요?", False),
+    ("밥 먹을 시간 주나요?", False), ("퇴직금 얼마예요?", False), ("식대는 최저임금에 들어가나요?", False)])
+def test_주제가_빠진_첫_질문은_모델을_부르지_않고_되묻는다(model, question, asks):
+    result = ask(question, [])
+    assert bool(result.get("notice")) is asks and bool(model.asked) is not asks and model.users == []
+
+
+def test_인사는_앞_대화로_치지_않는다(model):
+    ask("연차가 있나요?", [{"question": "안녕하세요", "answer": chat.GUIDE}])
+    assert model.users == []
 
 
 def test_개인정보를_가리고_보낸다(model):
@@ -133,7 +350,7 @@ def retry(monkeypatch):
     def ask_json(task, system, user, schema, think=False):
         fake.tracing.append(tracing_is_enabled())
         if schema is chat._Question:
-            return schema(question=fake.rewritten)
+            return schema(missing="", question=fake.rewritten, choices=[])
         fake.changed.append(user)
         return schema(searchable=fake.searchable, question=fake.reply)
 
@@ -165,7 +382,7 @@ def test_다시_찾기는_한_번만_한다(retry):
 
 def test_이어지는_질문은_고친_질문을_바꿔_다시_찾는다(retry):
     retry.rewritten = "알바 중에 밥 먹을 시간을 주나요?"
-    assert ask("그럼 밥은요?")["understood"] == LAW_QUESTION
+    assert ask("그럼 밥 먹는 시간은 어떻게 돼요?")["understood"] == LAW_QUESTION
     assert retry.asked == [retry.rewritten, LAW_QUESTION] and retry.rewritten in retry.changed[0]
 
 
@@ -199,6 +416,34 @@ def test_믿을_수_없게_바꾸면_다시_찾지_않는다(retry, searchable, 
     retry.searchable, retry.reply = searchable, reply
     assert ask("직원 3명인데 쉬는 시간 주나요?", [])["answer"] is None
     assert len(retry.asked) == 1
+
+
+@pytest.mark.parametrize("question, reply", [
+    ("식대도 월급에 들어가요?", "식사 제공도 임금에 포함되나요?"),
+    ("밥 주는 것도 월급에 들어가요?", "식대도 임금에 포함되나요?"),
+    ("시급이 적으면 어떡해요?", "월급이 적으면 어떻게 하나요?"),
+    ("월급이 적으면 어떡해요?", "최저임금이 적으면 어떻게 하나요?"),
+    ("3개월 일하면 뭐가 생겨요?", "3년 근로하면 어떤 권리가 생기나요?"),
+    ("주 15시간 일하면 뭐가 생겨요?", "월 15시간 근로하면 어떤 권리가 생기나요?"),
+    ("5명 미만이면 더 쉬나요?", "5명 이상이면 휴일이 있나요?")])
+def test_법률_용어로_바꾸다가_뜻이_바뀌면_다시_찾지_않는다(retry, question, reply):
+    retry.reply = reply
+    assert ask(question, [])["answer"] is None
+    assert retry.asked == [question] and len(retry.changed) == 1
+
+
+@pytest.mark.parametrize("question, reply", [
+    ("월급이 늦으면 어떡해요?", "임금 지급이 늦으면 어떻게 하나요?"),
+    ("시급이 밀리면 어떡해요?", "임금이 체불되면 어떻게 하나요?"),
+    ("밥값도 월급이에요?", "식대도 임금에 해당하나요?"),
+    ("현금으로 월급 받아도 돼요?", "임금을 통화로 지급받아도 되나요?"),
+    ("일주일에 15시간 일하면 쉬는 날 있어요?", "주 15시간 근로하면 휴일이 있나요?"),
+    ("5인 회사에서 잘리면 어떡해요?", "5명인 회사에서 해고되면 어떻게 하나요?"),
+    ("산재 나면 어떡해요?", "업무상 재해가 발생하면 어떻게 하나요?"),
+    ("야근하면 돈 더 줘요?", "연장근로를 하면 가산임금을 지급하나요?")])
+def test_같은_뜻의_법률_용어로는_다시_찾는다(retry, question, reply):
+    retry.reply = reply
+    assert ask(question, [])["understood"] == reply
 
 
 def test_다시_찾다가_오류가_나면_처음_결과를_쓴다(retry, caplog):
