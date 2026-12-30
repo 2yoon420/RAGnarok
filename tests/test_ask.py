@@ -1128,3 +1128,171 @@ def test_조건이_많은_질문은_조문과_대조한_답을_한다(model, mon
 def test_일부_경우에만_맞는_말은_조건을_함께_쓴다(title, text, shown):
     law = ask.Law(title, None, "요구 서면 30일이 되는 날", 1, "law", None, None)
     assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), "", {"1": law}, {}, False) is shown
+
+
+# 2026-12-30 오답 점검에서 나온 다섯 원인. 여기의 질문은 점검에 쓴 것과 다르게 적었다.
+@pytest.mark.parametrize("question, size", [
+    ("직원이 4명인 회사면 연차는 며칠인가요?", "4명 이하"),
+    ("5인 미만 사업장도 연차가 있나요?", "4명 이하"),
+    ("직원이 세 명뿐인데 연차가 있나요?", "4명 이하"),
+    ("직원 12명인 회사인데 연차는요?", "5~29명"),
+    ("직원이 4명으로 줄면 연차는요?", "4명 이하"),
+    ("직원 두 명인 빵집인데 연차가 있나요?", "4명 이하"),
+    ("직원이 저까지 포함해서 4명이에요. 연차가 있나요?", "4명 이하"),
+    ("알바생 3명 있는 분식집인데 연차가 있나요?", "4명 이하"),
+    ("직원 중에 휴직한 사람이 2명이에요. 연차가 있나요?", None),
+    ("직원이 50명인 회사로 옮기면 연차가 생기나요?", "30명 이상"),
+    # 회사의 크기가 아니거나 하나로 정할 수 없는 말
+    ("직원 3명이 한꺼번에 그만뒀는데 저도 해고되나요?", None),
+    ("직원 4명이 야근하면 수당을 받나요?", None),
+    ("우리 팀은 직원이 3명인데 연차가 있나요?", None),
+    ("아이가 2명인데 육아휴직을 쓸 수 있나요?", None),
+    ("주휴수당은 직원이 5명 이상인 회사만 주나요?", None),
+    ("직원 10명 미만인 회사도 연차가 있나요?", None),
+    ("5인 미만 회사가 아닌데 연차가 있나요?", None),
+])
+def test_질문에_적은_회사_규모를_읽는다(question, size):
+    assert ask._read_size(question)[0] == size
+
+
+def test_고른_규모와_달라도_질문에_적은_규모로_답하고_알린다():
+    result = answer_question("직원이 3명인 회사도 연차가 있나요?", POSTING, CONTRACT, "30명 이상")
+    assert "이 회사에는 적용되지 않아요: 근로기준법 제60조제1항" in result["answer"]
+    assert "고른 규모(30명 이상)가 아니라 4명 이하" in result["warning"]
+    result = answer_question("직원이 50명인 회사면 연차가 있나요?", POSTING, CONTRACT, "4명 이하")
+    assert "적용되지 않아요" not in result["answer"] and titles(result) == ["근로기준법 제60조제1항"]
+    result = answer_question("직원 3명인데 시급 12,000원으로 연장근로를 2시간 하면 얼마를 받나요?", "", "", "30명 이상")
+    assert "24,000원을" in result["answer"]
+    assert answer_question("연차가 있나요?", POSTING, CONTRACT, "30명 이상")["warning"] is None
+
+
+def test_어떤_회사에_적용되는지는_저장된_값으로_알린다(model):
+    # 모든 회사에 적용되는 조항을 5명 이상에만 적용된다고 말하면 뺀다
+    model.sentences = [("해고예고는 5명 이상인 회사에만 적용돼요.", ["근로기준법 제26조"])]
+    result = answer_question("5인 미만 회사도 해고를 예고해야 하나요?", POSTING, CONTRACT, "30명 이상")
+    second, first, *rest = result["answer"].split("\n")
+    assert first == "회사 규모와 관계없이 적용되는 조항이에요: 근로기준법 제26조(해고의 예고)."
+    assert "제23조제1항" in second and "적용되지 않아요" in second and rest == [SEE_SOURCES]
+    assert "제11조" not in model.users[0] and ask.SCOPE_BY_CODE in model.users[0]
+    # 규모를 묻지 않았으면 덧붙이지 않는다
+    assert "관계없이" not in answer_question("해고를 예고해야 하나요?", POSTING, CONTRACT, "30명 이상")["answer"]
+
+
+def test_법_전체의_적용을_물으면_두_항을_함께_준다(model):
+    model.sentences = [("4명 이하인 회사에도 일부 조항은 적용돼요.", ["근로기준법 제11조제2항"])]
+    result = answer_question("5인 미만 회사도 근로기준법이 적용되나요?", POSTING, CONTRACT, "30명 이상")
+    assert "제11조제1항" in model.users[0] and "제11조제2항" in model.users[0]
+    assert "일부 조항은 적용돼요" in result["answer"]
+
+
+def make_law(title, text, employees=1, heading=None):
+    return ask.Law(title=title, heading=heading, text=text, min_employees=employees, kind="law", url=None, page=None)
+
+
+NIGHT = make_law("근로기준법 제70조제2항", "임산부와 18세 미만자를 오후 10시부터 오전 6시까지 근로시키지 못한다. 고용노동부장관의 인가를 받으면 그러하지 아니하다. 18세 미만자의 동의가 있는 경우")
+LEAVE = make_law(f"{EQUALITY} 시행령 제10조", "계속 근로한 기간이 6개월 미만인 근로자가 신청한 경우를 말한다")
+CLOSED = make_law("근로기준법 제46조제1항", "사용자의 귀책사유로 휴업하면 평균임금의 100분의 70 이상을 지급한다", 5)
+REST = make_law("근로기준법 제55조제1항", "1주에 평균 1회 이상의 유급휴일을 보장하여야 한다")
+SCOPE = make_law("근로기준법 제11조제1항", "상시 5명 이상의 근로자를 사용하는 모든 사업에 적용한다", heading="적용 범위")
+
+
+@pytest.mark.parametrize("text, law, kept", [
+    ("18세 미만은 오후 10시부터 오전 6시까지 일을 시킬 수 없어요.", NIGHT, True),
+    ("16세 미만은 오후 10시부터 오전 6시까지 일을 시킬 수 없어요.", NIGHT, False),
+    ("16살 미만은 오후 10시 이후에 일을 시킬 수 없어요.", NIGHT, False),
+    ("일한 기간이 6개월 미만이면 회사가 육아휴직을 허용하지 않을 수 있어요.", LEAVE, True),
+    ("입사한 지 6개월 미만이면 육아휴직을 신청할 수 없어요.", LEAVE, False),
+    ("육아휴직은 6개월 이상 일한 경우에만 적용돼요.", LEAVE, False),
+    ("육아휴직을 쓰려면 6개월 이상 일해야 해요.", LEAVE, False),
+    ("휴업수당은 5명 이상인 회사에 적용돼요.", CLOSED, True),
+    ("이 규정은 사업장의 규모와 관계없이 적용돼요.", CLOSED, False),
+    ("이 규정은 회사 규모와 관계없이 적용돼요.", REST, True),
+    ("유급휴일은 5명 이상인 회사에만 적용돼요.", REST, False),
+    ("5명 미만인 회사는 유급휴일을 주지 않아도 돼요.", REST, False),
+    ("근로기준법은 5명 이상인 회사에만 적용돼요.", SCOPE, False),
+    ("직원이 3명인 가게는 근로기준법 적용 대상이 아니에요.", SCOPE, False),
+    ("근로기준법은 5명 이상인 사업에 적용돼요.", SCOPE, True),
+])
+def test_조문과_다른_기준을_말하면_뺀다(text, law, kept):
+    question = "직원이 3명인 회사에서 5명 미만이면요? 16살이에요"
+    sentence = ask._Sentence(text=text, refs=["1"])
+    assert ask._is_supported(sentence, question, {"1": law}, {}, False) is kept
+
+
+JOB = "달빛 빵집 채용\n고용형태: 정규직\n근무시간: 하루 8시간"
+TERM = "계약서\n계약기간: 2027년 1월 1일부터 2027년 6월 30일까지\n근로시간: 10:00~20:00"
+
+
+def test_공고의_조건만_답하면_계약서의_같은_항목을_덧붙인다(model):
+    model.sentences = [("공고에는 정규직이라고 적혀 있어요.", ["공b"])]
+    result = answer_question("정규직 맞나요?", JOB, TERM, "30명 이상")
+    assert "계약서에는 이렇게 적혀 있어요: 계약기간: 2027년 1월 1일부터 2027년 6월 30일까지" in result["answer"]
+    assert {s["kind"] for s in result["sources"]} == {"posting", "contract"}
+    model.sentences = [("공고에는 하루 8시간 일한다고 적혀 있어요.", ["공c"])]
+    assert "10:00~20:00" in answer_question("하루에 몇 시간 일해요?", JOB, TERM, "30명 이상")["answer"]
+    # 이미 계약서도 말했거나, 공고만 물었거나, 계약서에 그 항목이 없으면 그대로 둔다
+    model.sentences = [("공고에는 정규직이라고 적혀 있어요.", ["공b"]), ("계약서에는 6월 30일까지예요.", ["계b"])]
+    assert "이렇게" not in answer_question("정규직 맞나요?", JOB, TERM, "30명 이상")["answer"]
+    model.sentences = [("공고에는 정규직이라고 적혀 있어요.", ["공b"])]
+    assert "계약서" not in answer_question("공고에는 정규직이라고 돼 있나요?", JOB, TERM, "30명 이상")["answer"]
+    assert "계약서" not in answer_question("정규직 맞나요?", JOB, "계약서\n임금: 월 230만 원", "30명 이상")["answer"]
+
+
+def test_18세_미만의_예외와_문서의_시간을_바르게_옮긴다(model):
+    ok = ask._is_supported
+    exception = ask._Sentence(text="본인이 동의하고 고용노동부장관의 인가를 받으면 일할 수 있어요.", refs=["1"])
+    assert ok(exception, "고2인데 일요일에 일해도 되나요?", {"1": NIGHT}, {}, False)
+    # 임신했는지, 나이가 어떤지 모르면 동의만 말하는 문장은 그대로 뺀다
+    assert not ok(exception, "임산부는 밤에 일해도 되나요?", {"1": NIGHT}, {}, False)
+    # 직원 수와 관계없다는 말도 저장된 값과 견준다
+    text = "휴업수당은 직원 수와 관계없이 받을 수 있어요."
+    assert not ok(ask._Sentence(text=text, refs=["1"]), "휴업수당은요?", {"1": CLOSED}, {}, False)
+    # 10:00~20:00은 휴게시간을 빼면 10시간이 아니다. 모델의 계산 대신 계약서의 줄을 보여 준다
+    rest = TERM + ", 휴게 1시간"
+    model.sentences = [("계약서에는 하루 9시간 일해요.", ["계c"])]
+    assert "하루 9시간" in answer_question("하루에 몇 시간 일해요?", JOB, rest, "30명 이상")["answer"]
+    model.sentences = [("공고에는 하루 8시간 일해요.", ["공c"]), ("계약서에는 하루 10시간 일해요.", ["계c"])]
+    answer = answer_question("하루에 몇 시간 일해요?", JOB, TERM, "30명 이상")["answer"]
+    assert "10시간" not in answer and "계약서에는 이렇게 적혀 있어요: 근로시간: 10:00~20:00" in answer
+
+
+@pytest.mark.parametrize("line, hours", [
+    ("근무시간 09:30~18:30 (휴게 1시간)", {"8"}),
+    ("09:00~18:00, 휴게 12:00~13:00", {"8"}),
+    ("10:00~20:00, 휴게 1시간", {"9"}),
+    ("10:00~20:00", set()),
+])
+def test_문서의_시각에서_휴게시간을_빼고_센다(line, hours):
+    assert ask._worked_hours(line) == hours
+
+
+@pytest.mark.parametrize("question, fixed", [
+    ("17살인데 밤 11시까지 일해도 되나요?", True), ("고2인데 일요일에 알바해도 되나요?", True),
+    ("만 18세인데 밤에 일해도 되나요?", False), ("16살인데 휴일에 일하면 수당이 얼마예요?", False),
+    ("14살인데 밤에 일해도 되나요?", False), ("고등학생인데 하루에 몇 시간 일하나요?", False),
+])
+def test_18세_미만의_야간과_휴일근로는_정해_둔_답을_쓴다(question, fixed):
+    assert bool(ask._MINOR_AT_NIGHT.search(question)) is fixed
+    assert "18세 미만" in ask.MINOR_ANSWER and "인가" in ask.MINOR_ANSWER
+
+
+def test_몇_명부터_적용되는지_물으면_저장된_값으로_답한다(model):
+    answer = answer_question("해고예고는 직원이 몇 명 이상인 회사부터 하나요?", POSTING, CONTRACT, "30명 이상")["answer"]
+    assert "회사 규모와 관계없이 적용되는 조항이에요: 근로기준법 제26조" in answer
+    assert "상시 5명 이상인 회사에 적용되는 조항이에요: 근로기준법 제23조제1항" in answer
+
+
+def test_직원_수를_크기로_읽지_못하면_적용_범위_조항을_남겨_둔다(model):
+    # 조항을 빼 버리면 모델이 적은 직원 수를 보고도 모든 회사에 적용되는 것처럼 답한다
+    question = "사장님 말로는 직원은 저까지 해서 3명 정도라는데 근로기준법 적용 대상인가요?"
+    assert ask._read_size(question)[0] is None and ask._FEW_WORKERS.search(question)
+    answer_question(question, POSTING, CONTRACT, "30명 이상")
+    assert "제11조제1항" in model.users[0]
+
+
+def test_직원_수를_읽지_못해도_작은_회사에_적용되지_않는_조항임을_알린다(model):
+    model.sentences = [("정당한 이유 없이 해고할 수 없어요.", ["근로기준법 제23조제1항"])]
+    question = "직원 셋 중 2명이 나가고 저만 남았는데 이유 없이 해고될 수 있나요?"
+    assert ask._read_size(question)[0] is None
+    answer = answer_question(question, POSTING, CONTRACT, "30명 이상")["answer"]
+    assert answer.startswith("상시 5명 이상인 회사에 적용되는 조항이에요: 근로기준법 제23조제1항")
