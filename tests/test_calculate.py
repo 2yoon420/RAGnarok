@@ -127,7 +127,7 @@ def test_주휴수당도_확실하지_않으면_식만_보여_준다(question):
     "월급 300만원인 3년 차인데 퇴직금이 얼마인가요?",
 ])
 def test_확실히_읽지_못하면_식만_보여_준다(question):
-    assert c.calculate(question)[0] in (c.SEVERANCE_FORMULA, c.EXTRA_FORMULA)
+    assert c.calculate(question)[0].endswith((c.SEVERANCE_FORMULA, c.EXTRA_FORMULA))
 
 
 def test_4명_이하_회사는_가산하지_않는다():
@@ -139,3 +139,50 @@ def test_4명_이하_회사는_가산하지_않는다():
 def test_답에는_모델이_쓰는_번호가_없다():
     forms = (c.SEVERANCE_FORMULA, c.EXTRA_FORMULA, c.PLAIN_FORMULA, c.REST_FORMULA)
     assert not any("[" in form for form in forms)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "단시간 근로자가 초과근무를 하면 얼마를 더 받나요?",
+        "주 20시간 알바인데 초과근무하면 돈을 얼마나 받아요?",
+        "시급 12,000원 아르바이트인데 연장근로를 2시간 하면 얼마를 받나요?",
+    ],
+)
+def test_단시간_근로자에게는_정한_시간을_넘기면_더_받는다고_알린다(question):
+    answer, laws = c.calculate(question)
+    assert answer.startswith(c.PART_TIME_NOTE)
+    assert laws[0] == "기간제법 제6조제3항"
+    # 상시 4명 이하 회사에는 적용되지 않는다
+    answer, laws = c.calculate(question, premium=False)
+    assert c.PART_TIME_NOTE not in answer and laws == c.PLAIN_LAWS
+
+
+@pytest.mark.parametrize("question", ["초과근무를 하면 얼마를 더 받나요?", "알바 야간수당은 얼마인가요?"])
+def test_단시간_근로자의_초과근로가_아니면_덧붙이지_않는다(question):
+    assert c.PART_TIME_NOTE not in c.calculate(question)[0]
+
+
+def test_주말이라는_말만으로는_휴일근로로_계산하지_않는다():
+    question = "시급 12,000원 주말 알바인데 주말에 8시간 일하면 얼마를 받나요?"
+    answer, _ = c.calculate(question)
+    assert c.WEEKEND_NOTE in answer and answer.endswith(c.EXTRA_FORMULA) and "144,000" not in answer
+    # 상시 4명 이하 회사는 가산이 없어 휴일인지 몰라도 금액이 같다
+    assert "96,000원" in c.calculate(question, premium=False)[0]
+    # 휴일근로라고 밝히면 계산한다
+    assert "144,000원" in c.calculate("시급 12,000원인데 주말에 휴일근로 8시간 하면 얼마를 받나요?")[0]
+
+
+@pytest.mark.parametrize("words", ["시간제로", "주 20시간제로", "파트타임으로"])
+def test_시간제_근로자의_월급은_209시간으로_나누지_않는다(words):
+    assert "209시간" not in c.calculate(f"{words} 월급 100만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
+
+
+@pytest.mark.parametrize("words", ["탄력적 근로시간제로", "선택적 근로 시간제로", "유연근무시간제로", "파트장이고", "시간제한 없이", "선택시간제로", "유연 시간제로", "주 52시간제로", "주 40 시간제로", "아파트 관리사무소에서", "파트너사에서"])
+def test_시간제_근로자가_아닌_말은_그대로_계산한다(words):
+    answer = c.calculate(f"{words} 월급 300만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
+    assert "43,062원" in answer and c.PART_TIME_NOTE not in answer
+
+
+def test_하루_8시간제는_단시간_근로자로_보지_않는다():
+    assert c.PART_TIME_NOTE not in c.calculate("하루 8시간제로 일하는데 연장근로 수당은 얼마인가요?")[0]
