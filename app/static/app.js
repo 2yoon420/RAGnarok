@@ -34,7 +34,9 @@ const look = (status) => STATUS[status] || { label: status, tone: "plain", check
 
 // ---------- 화면 이동 ----------
 // 비교를 시작하면 머리말의 녹색이 커튼처럼 내려와 바탕을 채우고, 시작 화면으로 돌아가면 다시 올라간다(style.css의 .curtain)
-const CURTAIN_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900;
+const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const CURTAIN_MS = CALM ? 0 : 900;
+const LEAVE_MS = CALM ? 0 : 250; // 비교 중 화면이 옅어지는 시간(style.css의 .leaving)
 let curtainTimer = 0;
 function setNight(night) {
   const { classList } = document.body;
@@ -185,6 +187,7 @@ async function start(kind, body, push = true) {
   stopJob();
   const me = job = { controller: new AbortController(), kind, body, startedAt: Date.now() };
   const t = TEXT[kind];
+  $("view-loading").classList.remove("leaving");
   $("loading-title").textContent = t.loading;
   $("loading-list").textContent = t.finding;
   $("loading-text").textContent = "길어도 1분 안에 결과를 알려 드려요.";
@@ -197,6 +200,9 @@ async function start(kind, body, push = true) {
     const result = await api.compare(kind, body, me.controller.signal);
     // 결과가 바로 와도 커튼이 다 내려온 뒤에 보여 준다
     await new Promise((done) => { setTimeout(done, me.startedAt + CURTAIN_MS - Date.now()); });
+    if (job !== me) return;
+    $("view-loading").classList.add("leaving");
+    await new Promise((done) => { setTimeout(done, LEAVE_MS); });
     if (job !== me) return;
     stopJob();
     finish(kind, body, result);
@@ -249,7 +255,7 @@ function finish(kind, body, result) {
   const docs = result.documents || { posting: body.posting, mine: mineOf(kind, body) };
   const items = result.items || [];
   if (kind === "resume" && result.example && !result.suggestions?.length) result.suggestions = SAMPLE.resume.result.suggestions;
-  sessions[kind] = { result, items, body, docs, kind: null, picked: [], thread: [], used: [] };
+  sessions[kind] = { result, items, body, docs, kind: null, picked: firstOpen(kind, items), thread: [], used: [] };
   setMode(kind);
   drawResult();
   show("result", false);
@@ -274,7 +280,7 @@ function paper(title, note, text) {
 function drawResult() {
   const t = TEXT[mode], s = sessions[mode];
   const checks = s.items.filter((i) => look(i.status).check);
-  $("headline").textContent = !s.items.length ? t.none : checks.length ? t.found(checks.length) : t.clear;
+  $("headline").textContent = !s.items.length ? t.none : !checks.length ? t.clear : mode === "resume" ? linkTitle(s.items) : t.found(checks.length);
   $("clear-text").textContent = s.items.length ? t.clearText : t.noneText;
   $("clear-text").hidden = checks.length > 0;
   // 서버의 안내(warning)가 있으면 그대로, 화면에 들어 있는 예시면 예시라고 알려 준다

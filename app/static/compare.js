@@ -1,77 +1,91 @@
-// 비교 결과 화면(계약서, 자소서). 팀의 시연 화면(형광펜, 상태 버튼, 두 줄 카드)을 우리 서버 응답에 맞춰 옮겼다.
+// 비교 결과 화면. 계약서는 원문 두 장에 형광펜을 칠하고, 그 아래 조건 카드를 누르면 제자리에서 설명이 펼쳐진다.
+// 자소서는 공고의 요건과 내 문장을 한 줄씩 선으로 잇는다(아래 '요건과 문장 잇기').
 // mode, sessions, el, button, sourceLink, look은 app.js에, 문구와 상태는 config.js에 있다.
 let markNodes = []; // 화면에 칠한 형광펜 { node, items }
 
 function drawCompare() {
-  const t = TEXT[mode], s = sessions[mode];
+  const t = TEXT[mode], s = sessions[mode], linked = mode === "resume";
   markNodes = [];
-  $("cmp-docs").replaceChildren(
+  $("view-result").classList.toggle("linked", linked);
+  $("cmp-docs").hidden = linked;
+  $("cmp-cards").hidden = linked;
+  $("cmp-links").hidden = !linked || !s.items.length;
+  $("headline-kinds").hidden = !linked || !s.items.length;
+  $("headline-kinds").textContent = linked ? kindSummary(s.items) : "";
+  $("cmp-docs").replaceChildren(...(linked ? [] : [
     documentView(t.doc, t.docNote, s.docs.mine, t.key),
-    documentView("채용공고", t.postingNote, s.docs.posting, "posting"));
-  $("cmp-kinds").replaceChildren(...t.kinds.map((kind) => {
-    const items = s.items.filter((i) => i.status === kind);
-    const node = button(`k-${look(kind).tone}`, () => pickKind(kind), `${look(kind).icon} ${look(kind).label} ${items.length}`);
-    node.disabled = !items.length;
+    documentView("채용공고", t.postingNote, s.docs.posting, "posting")]));
+  const count = (kind) => s.items.filter((i) => i.status === kind).length;
+  // 자소서는 제목의 순서대로 충족부터 모두, 계약서는 찾은 상태만 보여 준다
+  const kinds = linked ? [...t.kinds].reverse() : t.kinds.filter(count);
+  $("cmp-kinds").replaceChildren(...kinds.map((kind) => {
+    const node = button(`k-${look(kind).tone}`, () => pickKind(kind), `${look(kind).icon} ${look(kind).label} ${count(kind)}`);
+    node.disabled = !count(kind);
     node.kind = kind;
     return node;
   }));
-  $("cmp-kinds").hidden = $("cmp-hint").hidden = !s.items.length;
+  $("cmp-head").hidden = !s.items.length || !kinds.length;
+  $("cmp-cards-title").hidden = linked;
+  $("cmp-cards-title").textContent = t.cards;
   const others = s.items.filter((i) => !t.kinds.includes(i.status));
   $("cmp-others").hidden = !others.length;
   $("cmp-others").open = false;
-  $("cmp-others-title").textContent = `${t.other} ${others.length}`;
+  $("cmp-others-title").textContent = `${others.every((i) => i.status === "일치") ? "공고와 같은 조건" : t.other} ${others.length}`;
   $("cmp-others-list").replaceChildren(...others.map((i) => el("li", `k-${look(i.status).tone}`, el("span", "cmp-badge", look(i.status).label), `${i.category}: ${i[t.key] || i[`${t.key}_quote`] || i.title}`)));
-  $("cmp-cards-title").textContent = t.cards;
-  $("cmp-grounds-title").textContent = t.grounds;
   drawPicked();
 }
 
 /* ---------- 고르기 ---------- */
-// 카드나 형광펜을 누르면 그 항목의 설명이 옆에 나온다. 다시 누르면 안내 글로 돌아간다.
+// 카드, 줄, 형광펜을 누르면 그 항목의 설명이 카드나 줄 바로 아래에 펼쳐진다. 다시 누르면 접힌다.
 const isPicked = (items) => {
   const { picked } = sessions[mode];
   return items.length > 0 && items.length === picked.length && items.every((i) => picked.includes(i));
 };
-function pick(items) {
+const inOrder = (kind, items) => (kind === "resume" ? linkOrder(items)
+  : [...items].sort((a, b) => TEXT[kind].kinds.indexOf(a.status) - TEXT[kind].kinds.indexOf(b.status)));
+// 처음에는 가장 먼저 확인할 항목을 펼쳐 둔다. 확인할 것이 없으면 모두 접어 둔다
+const firstOpen = (kind, items) => inOrder(kind, items.filter((i) => TEXT[kind].kinds.includes(i.status) && look(i.status).check)).slice(0, 1);
+function pick(items, fromMark) {
   const s = sessions[mode];
   s.picked = isPicked(items) ? [] : items;
   if (!s.picked.every((i) => i.status === s.kind)) s.kind = null; // 걸러 둔 상태와 다른 형광펜을 누르면 모두 보여 준다
   drawPicked();
-  if (s.picked.length) showDetail();
+  if (fromMark && s.picked.length) showCard();
 }
-// 상태 버튼은 카드만 거른다
+// 상태 버튼은 카드나 줄만 거르고, 그중 첫 항목을 펼친다. 다시 누르면 모두 보여 준다
 function pickKind(kind) {
   const s = sessions[mode];
   s.kind = s.kind === kind ? null : kind;
-  s.picked = [];
+  if (s.kind) s.picked = inOrder(mode, s.items.filter((i) => i.status === kind)).slice(0, 1);
   drawPicked();
 }
 function drawPicked() {
-  const t = TEXT[mode], { items, picked, kind } = sessions[mode];
-  const focus = picked.length ? picked : items.filter((i) => i.status === kind);
+  const { items, picked, kind } = sessions[mode];
   for (const { node, items: own } of markNodes) {
-    node.setAttribute("aria-pressed", own.some((i) => picked.includes(i)));
-    node.classList.toggle("dim", focus.length > 0 && !own.some((i) => focus.includes(i)));
+    const on = own.some((i) => picked.includes(i));
+    node.setAttribute("aria-pressed", on);
+    node.classList.toggle("dim", picked.length > 0 && !on);
   }
   for (const node of $("cmp-kinds").children) node.setAttribute("aria-pressed", node.kind === kind);
-  $("cmp-hint").textContent = picked.length ? `${picked.map((i) => i.category).join(", ")} 내용을 보고 있어요. 다시 누르면 닫혀요.`
-    : kind ? `'${look(kind).label}'만 보고 있어요. 다시 누르면 모두 보여요.` : t.hint;
-
-  const shown = items.filter((i) => (kind ? i.status === kind : t.kinds.includes(i.status)))
-    .sort((a, b) => t.kinds.indexOf(a.status) - t.kinds.indexOf(b.status));
-  $("cmp-columns").hidden = !shown.length;
-  const focused = document.activeElement?.item; // 카드를 다시 그려도 누른 카드에 그대로 머문다
-  $("cmp-cards").replaceChildren(...shown.map(card));
-  if (focused) [...$("cmp-cards").children].find((n) => n.item === focused)?.focus({ preventScroll: true });
-  $("cmp-detail").scrollTop = 0;
-  $("cmp-grounds").replaceChildren(...(picked.length ? picked.map(mode === "contract" ? ground : tipBox)
-    : [el("p", "cmp-guide", el("span", "wide-only", `왼쪽 ${t.guide}`), el("span", "small-only", `위의 ${t.guide}`))]));
+  if (mode === "resume") return drawLinks();
+  const shown = inOrder(mode, items.filter((i) => (kind ? i.status === kind : TEXT[mode].kinds.includes(i.status))));
+  keepPlace($("cmp-cards"), () => $("cmp-cards").replaceChildren(...shown.map(card)));
 }
-// 누른 항목의 설명이 화면 밖에 있으면 보이는 곳까지 옮긴다
-function showDetail() {
-  const small = matchMedia("(max-width: 800px)").matches;
+// 다시 그려도 누른 카드나 줄에 그대로 머물고, 위쪽이 접혀도 화면에서 같은 자리에 둔다
+function keepPlace(list, draw) {
+  const item = document.activeElement?.item;
+  const find = () => item && [...list.querySelectorAll("button")].find((n) => n.item === item);
+  const before = find()?.getBoundingClientRect().top;
+  draw();
+  const node = find();
+  if (!node || before === undefined) return;
+  node.focus({ preventScroll: true });
+  scrollBy({ top: node.getBoundingClientRect().top - before, behavior: "instant" });
+}
+// 형광펜을 눌러 펼친 카드가 화면 밖에 있으면 보이는 곳까지 옮긴다
+function showCard() {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  $("cmp-detail").scrollIntoView({ block: small ? "start" : "nearest", behavior: still ? "auto" : "smooth" });
+  $("cmp-cards").querySelector('[aria-expanded="true"]')?.parentElement.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
 }
 
 /* ---------- 원문과 형광펜 ---------- */
@@ -137,7 +151,21 @@ function documentView(title, note, source, key) {
     body.append(source.slice(last, place.start), mark(place.items, source.slice(place.start, place.end)));
     last = place.end;
   }
-  body.append(source.slice(last));
+  // 공고는 형광펜이 끝난 뒤의 첫 빈 줄부터(자격요건, 우대사항 등) 접어 둔다. 계약서는 줄이지 않는다
+  const gap = key === "posting" && merged.length ? source.slice(last).search(/\n\s*\n\s*\S/) : -1;
+  if (gap < 0) body.append(source.slice(last));
+  else {
+    const rest = el("span", "", source.slice(last + gap));
+    rest.hidden = true;
+    const more = button("cmp-rest", () => {
+      rest.hidden = !rest.hidden;
+      more.setAttribute("aria-expanded", !rest.hidden);
+      more.textContent = rest.hidden ? "공고의 나머지 내용 보기" : "나머지 내용 접기";
+    }, "공고의 나머지 내용 보기");
+    more.setAttribute("aria-expanded", "false");
+    body.append(source.slice(last, last + gap), rest);
+    notes.append(more);
+  }
   return el("article", "paper", el("header", "", el("h3", "", title), el("small", "note", note)), body, notes);
 }
 
@@ -149,56 +177,105 @@ function mark(items, text) {
   node.setAttribute("role", "button");
   node.tabIndex = 0;
   node.setAttribute("aria-label", `${items.map((i) => `${look(i.status).label}, ${i.category}`).join(" / ")}: ${text}`);
-  node.addEventListener("click", () => pick(items));
+  node.addEventListener("click", () => pick(items, true));
   node.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
-    pick(items);
+    pick(items, true);
   });
   markNodes.push({ node, items });
   return node;
 }
 
-/* ---------- 카드와 그 옆의 설명 ---------- */
-function card(item) {
-  const t = TEXT[mode], l = look(item.status);
-  const wanted = { 필수: "채용공고 자격요건", 우대: "채용공고 우대사항" }[item.kind] || "채용공고"; // 자소서 비교에만 있다
-  const side = (name, value) => el("span", "", el("small", "", name), value || "적혀 있지 않아요");
-  const node = button(`cmp-card k-${l.tone}`, () => pick([item]),
-  el("span", "cmp-title", el("span", "cmp-badge", `${l.icon} ${l.label}`), item.category, el("span", "cmp-more", "›")),
-  el("span", "cmp-pair", side(wanted, item.posting || item.posting_quote), side(t.doc, item[t.key] || item[`${t.key}_quote`])),
-  item.explanation ? el("span", "cmp-reason", item.explanation) : null);
-  node.item = item;
-  node.setAttribute("aria-pressed", isPicked([item]));
+/* ---------- 조건 카드 (계약서) ---------- */
+function card(item, n) {
+  const t = TEXT[mode], l = look(item.status), open = sessions[mode].picked.includes(item);
+  const side = (name, value) => el("span", "cmp-side", el("small", "", name), el("span", "", value || `${name === t.doc ? "계약서" : "공고"}에 적혀 있지 않아요`));
+  const row = button("cmp-row", () => pick([item]),
+    el("span", "cmp-title", el("span", "cmp-badge", `${l.icon} ${l.label}`), item.category),
+    side("채용공고", item.posting || item.posting_quote), side(t.doc, item[t.key] || item[`${t.key}_quote`]));
+  row.item = item;
+  row.setAttribute("aria-expanded", open);
+  const node = el("div", `cmp-card k-${l.tone}`, row);
+  if (open) {
+    const more = detail(item);
+    more.id = `cmp-detail-${n}`;
+    row.setAttribute("aria-controls", more.id);
+    node.append(more);
+  }
   return node;
 }
 
-function tipBox(item) {
-  return el("div", "cmp-box", el("h4", "", item.category), el("p", item.tip ? "cmp-request" : "note", item.tip || TEXT.resume.noGrounds));
-}
-function ground(item) {
-  const box = el("div", "cmp-box", el("h4", "", item.category));
-  if (!look(item.status).check) { box.append(el("p", "note", TEXT.contract.noGrounds)); return box; }
-  if (item.question) {
-    const copy = button("", async () => {
+// 왼쪽은 살펴본 결과와 회사에 물어볼 말, 오른쪽은 관련 법령
+function detail(item) {
+  const left = el("div"), right = el("div"), check = look(item.status).check;
+  if (item.explanation) left.append(el("small", "", "살펴본 결과"), el("p", "", item.explanation));
+  if (!check) right.append(el("p", "note", TEXT.contract.noGrounds));
+  if (check && item.question) {
+    const copy = button("cmp-copy", async () => {
       try { await navigator.clipboard.writeText(item.question); copy.textContent = "복사했어요"; } catch { copy.textContent = "복사하지 못했어요"; }
-      setTimeout(() => { copy.textContent = "복사"; }, 1500);
-    }, "복사");
-    box.append(el("div", "cmp-request", el("strong", "", "회사에 이렇게 물어보세요"), el("p", "", item.question), copy));
+      setTimeout(() => { copy.textContent = "질문 복사"; }, 1500);
+    }, "질문 복사");
+    left.append(el("small", "", "회사에 이렇게 물어보세요"), el("p", "cmp-ask", item.question), copy);
   }
+  if (check) right.append(...grounds(item));
+  return el("div", "cmp-detail", left, right);
+}
+function grounds(item) {
   // '근거가 없음'과 '불러오지 못함'은 뜻이 다르므로 따로 알려 준다
   if (item.sources_failed) {
-    box.append(el("strong", "", "관련 법령을 불러오지 못했어요"), el("p", "note", "근거가 없다는 뜻은 아니에요. 위의 비교 결과는 그대로 볼 수 있고, 법령은 다시 비교하면 나올 수 있어요."),
-      button("text-btn", () => start("contract", sessions.contract.body), "다시 비교하기"));
-  } else if (!item.sources?.length) {
-    box.append(el("strong", "", "관련 법령 근거를 찾지 못했어요"), el("p", "note", "가지고 있는 법령 자료에는 이 조건과 맞는 조문이 없었어요. 궁금하면 고용노동부 상담(국번 없이 1350)에서 확인할 수 있어요."));
+    return [el("strong", "", "관련 법령을 불러오지 못했어요"), el("p", "note", "근거가 없다는 뜻은 아니에요. 비교 결과는 그대로 볼 수 있고, 법령은 다시 비교하면 나올 수 있어요."),
+      button("text-btn", () => start("contract", sessions.contract.body), "다시 비교하기")];
   }
-  for (const law of item.sources || []) {
+  if (!item.sources?.length) {
+    return [el("strong", "", "관련 법령 근거를 찾지 못했어요"), el("p", "note", "가지고 있는 법령 자료에는 이 조건과 맞는 조문이 없었어요. 궁금하면 고용노동부 상담(국번 없이 1350)에서 확인할 수 있어요.")];
+  }
+  return [el("small", "", "관련 법령"), ...item.sources.map((law) => {
     const quote = el("div", "cmp-quote", law.text);
     quote.tabIndex = 0;
     const about = [law.scope && `적용: ${law.scope}`, law.page && `PDF ${law.page}쪽`].filter(Boolean).join(" · ");
-    box.append(el("div", "cmp-source", el("strong", "", law.title), el("span", "note", about)),
-      ...[law.summary ? el("p", "note", law.summary) : null, quote, sourceLink(law)].filter(Boolean));
+    return el("div", "cmp-law", el("div", "cmp-source", el("strong", "", law.title), el("span", "note", about)), law.summary ? el("p", "note", law.summary) : null, quote, sourceLink(law));
+  })];
+}
+
+/* ---------- 요건과 문장 잇기 (자소서) ---------- */
+// 한 줄에 공고의 요건, 상태, 내 문장을 놓고 선으로 잇는다. 줄을 누르면 바로 아래에 이유와 보완 방법이 펼쳐진다.
+// 고칠 요건을 먼저, 그 안에서는 필수를 먼저 보여 준다. 나머지는 서버가 보낸 순서 그대로다.
+function linkOrder(items) {
+  const rank = (i) => (look(i.status).check ? 0 : 2) + (i.kind === "우대" ? 1 : 0);
+  return [...items].sort((a, b) => rank(a) - rank(b));
+}
+const isMet = (i) => i.status === "충족";
+
+function linkTitle(items) {
+  const met = items.filter(isMet).length;
+  return `공고가 요구하는 ${items.length}가지 요건 중\n${met ? `${met}가지가 충족됐어요` : "충족된 요건이 아직 없어요"}`;
+}
+function kindSummary(items) {
+  return ["필수", "우대"].map((kind) => [kind, items.filter((i) => i.kind === kind)]).filter(([, own]) => own.length)
+    .map(([kind, own]) => `${kind} 요건 ${own.filter(isMet).length}/${own.length} 충족`).join(" · ");
+}
+
+function drawLinks() {
+  const { items, kind } = sessions.resume, list = $("cmp-links");
+  const shown = linkOrder(items.filter((i) => (kind ? i.status === kind : TEXT.resume.kinds.includes(i.status))));
+  keepPlace(list, () => list.replaceChildren(el("div", "link-head", el("h2", "", "공고가 찾는 것"), el("h2", "", "내 자소서에서 찾은 문장")), ...shown.map(linkItem)));
+}
+function linkItem(item, n) {
+  const l = look(item.status), open = isPicked([item]), quote = item.resume_quote;
+  const row = button("link-row", () => pick([item]),
+    el("span", "link-need", item.kind ? el("small", "", item.kind) : null, el("span", "", item.category)),
+    el("span", "link-line", el("span", "cmp-badge", `${l.icon || ""} ${l.label}`.trim())),
+    el("span", `link-mine${quote ? "" : " empty"}`, el("span", "", quote || "근거 문장이 없어요")));
+  row.item = item;
+  row.setAttribute("aria-expanded", open);
+  const node = el("div", `link-item k-${l.tone} ${isMet(item) ? "met" : quote ? "partial" : "missing"}`, row);
+  if (open) {
+    const part = (name, text) => (text ? el("div", "", el("small", "", name), el("p", "", text)) : el("div", ""));
+    const detail = el("div", "link-detail", part("살펴본 결과", item.explanation), part(isMet(item) ? "한 번 더 확인해 보세요" : "이렇게 보완해 보세요", item.tip));
+    detail.id = `link-detail-${n}`;
+    row.setAttribute("aria-controls", detail.id);
+    node.append(detail);
   }
-  return box;
+  return node;
 }
