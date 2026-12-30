@@ -98,7 +98,8 @@ NEW_MINIMUM_LAWS = (f"{LABOR} 제17조제2항", f"{LABOR} 시행령 제8조의2"
 NEW_MINIMUM_ANSWER = """최저임금처럼 법령이 바뀌어 임금이 달라졌으면, 근로자가 요구할 때 바뀐 내용을 적은 서면을 주어야 해요.
 계약서에 적힌 임금이 새 최저임금보다 적으면, 그 부분은 새 최저임금만큼 주기로 한 것으로 봐요."""
 # 18세 미만인 사람과, 일을 시킬 수 없는 때
-_MINOR = r"((?<!\d)1[3-7] ?(살|세)|18세 ?미만|미성년|청소년|중학생|고등학생|(?<![가-힣])[중고] ?[1-3](?!\d))"
+# "일주일 중 3일", "근무 중 1시간"의 "중 3"과 "중 1"은 학년이 아니다.
+_MINOR = r"((?<!\d)1[3-7] ?(살|세)|18세 ?미만|미성년|청소년|중학생|고등학생|(?<![가-힣])[중고] ?[1-3](?!\d|시|회|번|명|개|달|주(?!말)|일(?! ?때)))"
 _NIGHT_OR_HOLIDAY = r"밤|야간|새벽|심야|늦게|휴일|주말|일요일|공휴일|(9|10|11|12) ?시(?!간)"
 # 모델은 예외만 쓰거나 "16세 미만"처럼 질문한 사람의 나이로 기준을 바꿔 쓴다. 수당을 묻거나 15세가 안 됐으면 다른 조항도 봐야 한다.
 _MINOR_AT_NIGHT = re.compile(
@@ -990,8 +991,8 @@ def _is_supported(
     # 문서의 "10:00~20:00"을 "하루 10시간"으로 계산하면 휴게시간을 빠뜨린다. 적힌 시간만 옮긴다.
     if not cited and not set(_HOURS.findall(text)) <= set(_HOURS.findall(f"{quoted} {question}")) | _worked_hours(quoted):
         return False
-    # 모델이 가끔 한자를 섞는다. "비상(非常)한 경우"처럼 조문에 있는 한자는 괜찮다.
-    if not set(re.findall(r"[\u4e00-\u9fff]", text)) <= set(source):
+    # 모델이 가끔 한자나 일본어 글자를 섞는다. "비상(非常)한 경우"처럼 조문에 있는 한자는 괜찮다.
+    if not set(re.findall(r"[ぁ-ゖァ-ヺ\u4e00-\u9fff]", text)) <= set(source):
         return False
     # "당연히 사업장가입자가 된다"는 자동으로 가입된다는 말이다.
     if any(word in text and word not in source and not (word == "자동" and "당연히" in source) for word in _ONLY_IF_CITED):
