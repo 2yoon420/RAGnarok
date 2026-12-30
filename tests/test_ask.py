@@ -805,7 +805,7 @@ def test_앞_문장을_빼면_이음말을_다듬는다(model):
         ("벌금을 내야 해요.", ["계b"]),
         ("계약서도 같은 내용을 적고 있어요.", ["계b"]),
     ]
-    result = answer_question("제 월급은 얼마인가요?", POSTING, CONTRACT, "5~29명")
+    result = answer_question("제 월급은 얼마인가요?", "", CONTRACT, "5~29명")
     assert result["answer"] == "월급은 2,200,000원이에요.\n또한 월급이 계약서에 적혀 있어요."
 
 
@@ -877,7 +877,7 @@ def test_수습_급여의_비율은_기준이_다르다고_알린다(model, ques
 def test_공고와_계약서가_다르면_어느_문서인지_밝힌다(model):
     model.sentences = [("월급은 230만원이에요.", ["공b"]), ("월급은 2,200,000원이에요.", ["계b"])]
     first, second = answer_question("월급이 얼마인가요?", POSTING, CONTRACT, "5~29명")["answer"].split("\n")
-    assert first.startswith("공고에는") and second.startswith("계약서에는")
+    assert first.startswith("공고를 보면") and second.startswith("계약서를 보면")
 
 
 def test_공고의_조건을_그대로_지켜야_한다고_말하지_않는다(model):
@@ -976,7 +976,7 @@ def test_채우지_않은_빈칸은_빈칸이라고_알려_주고_출처는_원�
     model.sentences = [("계약서의 주휴일 칸은 비어 있어요.", ["근무일: 매주 5일"])]
     result = answer_question("쉬는 날이 있나요?", POSTING, f"{CONTRACT}\n{line}", "5~29명")
     assert "근무일: 매주 5일, 주휴일 [빈칸]" in model.users[0]
-    assert result["sources"][-1]["text"] == line
+    assert line in [source["text"] for source in result["sources"]]
 
 
 def test_퇴직금이_월급에_포함됐다는_말로_결론을_내리지_않는다(model):
@@ -1296,3 +1296,82 @@ def test_직원_수를_읽지_못해도_작은_회사에_적용되지_않는_조
     assert ask._read_size(question)[0] is None
     answer = answer_question(question, POSTING, CONTRACT, "30명 이상")["answer"]
     assert answer.startswith("상시 5명 이상인 회사에 적용되는 조항이에요: 근로기준법 제23조제1항")
+
+
+@pytest.mark.parametrize("question, asks", [
+    ("일찍 퇴사하면 연수비를 토해내야 하나요?", True), ("3개월 전에 그만두면 월급에서 50만 원을 깐대요", True),
+    ("1년을 못 채우면 손해배상을 하라는데요?", True),
+    ("제가 실수로 기계를 망가뜨리면 회사가 손해배상을 청구할 수 있나요?", True),
+    ("회사가 근로조건을 어기면 제가 손해배상을 받을 수 있나요?", False), ("계약과 다르면 손해배상을 받을 수 있나요?", False),
+    ("불합격하면 이력서를 반환받을 수 있나요?", False), ("퇴사하면 마지막 월급은 언제 받나요?", False),
+    ("퇴사하면 교육받은 기간도 근속에 들어가나요?", False), ("월급에서 세금을 얼마나 빼나요?", False),
+])
+def test_일찍_그만두면_돈을_내라는_약정을_알아본다(question, asks):
+    assert bool(ask.re.search(ask._PAYS_BACK, question)) is asks
+
+
+PENALTY = make_law(ask.PENALTY_CLAUSE_LAW, "사용자는 근로계약 불이행에 대한 위약금 또는 손해배상액을 예정하는 계약을 체결하지 못한다")
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("회사는 위약금을 미리 정하는 계약을 맺을 수 없어요.", True),
+    ("그 약정은 무효예요.", False), ("교육비를 돌려주지 않아도 돼요.", False),
+    ("회사는 손해배상을 청구할 수 없어요.", False), ("위약금을 낼 의무가 없어요.", False),
+])
+def test_위약금_조항으로_약정의_효력까지_단정하지_않는다(text, kept):
+    sentence = ask._Sentence(text=text, refs=["1"])
+    assert ask._is_supported(sentence, "교육비를 물어내야 하나요?", {"1": PENALTY}, {}, False) is kept
+
+
+def test_위약금_약정은_문장이_빠져도_조문의_내용을_알린다(model, monkeypatch):
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: ([PENALTY] if PENALTY.title in titles else []) + real(titles))
+    model.sentences = [("그 약정은 무효예요.", ["1"])]
+    result = answer_question("1년 안에 그만두면 교육비를 물어내야 하나요?", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"].split("\n") == [ask.PENALTY_CLAUSE_ANSWER, ask.TRAINING_COST_LIMIT]
+    assert titles(result) == [PENALTY.title]
+
+
+def test_계약서의_조건만_답하면_공고의_같은_항목을_덧붙인다(model):
+    posting, contract = "가게 채용\n- 수습 1개월, 급여 동일", "계약서\n수습: 3개월, 월급의 90%"
+    model.sentences = [("수습 기간은 3개월이에요.", ["계b"])]
+    answer = answer_question("수습은 몇 달이에요?", posting, contract, "30명 이상")["answer"]
+    assert answer == "계약서를 보면 수습 기간은 3개월이에요.\n공고에는 이렇게 적혀 있어요: 수습 1개월, 급여 동일"
+    # 계약서만 물었거나 공고에 그 항목이 없으면 그대로 둔다
+    assert "공고" not in answer_question("계약서에 수습은 몇 달이에요?", posting, contract, "30명 이상")["answer"]
+    assert "공고" not in answer_question("수습은 몇 달이에요?", "가게 채용", contract, "30명 이상")["answer"]
+
+
+@pytest.mark.parametrize("question, fine", [
+    ("지각하면 벌금 5만 원을 낸다는 규정이 있어요.", True), ("무단결근하면 패널티로 10만 원을 뗀대요", True),
+    ("월급을 안 주면 사장님이 벌금을 내나요?", False), ("퇴사 후에 돈을 안 주면 회사가 벌금을 내나요?", False),
+    ("규정을 어기면 처벌이나 벌금이 있나요?", False), ("벌금이 얼마예요?", False),
+])
+def test_회사가_걷는_벌금과_법의_벌칙을_구분한다(question, fine):
+    assert bool(ask.re.search(ask._COMPANY_FINE, question)) is fine
+
+
+def test_회사가_걷는_벌금에는_위약금과_감급_한도를_알린다(model, monkeypatch):
+    cut = make_law(ask.PAY_CUT_LAW, "감급의 제재를 정할 경우에 그 감액은 1회의 금액이 평균임금의 1일분의 2분의 1을 초과하지 못한다", 5)
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law for law in (PENALTY, cut) if law.title in titles] + real(titles))
+    model.sentences = [("벌금을 내야 해요.", [PENALTY.title])]
+    result = answer_question("지각하면 벌금 5만 원을 낸다는 규정이 있어요.", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"].split("\n") == [ask.PENALTY_CLAUSE_ANSWER, ask.PAY_CUT_ANSWER]
+    assert titles(result) == [PENALTY.title, cut.title]
+
+
+@pytest.mark.parametrize("text, reversed_", [
+    ("최저임금액의 90% 이하로 지급할 수 있어요.", True),
+    ("최저임금의 90% 미만으로는 지급할 수 없어요.", False), ("최저임금의 90% 이상을 받을 수 있어요.", False),
+])
+def test_수습의_최저임금_기준을_거꾸로_쓴_문장을_알아본다(text, reversed_):
+    assert bool(ask._REVERSED_LIMIT.search(text)) is reversed_
+
+
+@pytest.mark.parametrize("question, added", [("수습 때 돈을 다 받나요?", True), ("수습 중에 해고되나요?", False)])
+def test_수습_급여를_법령과_함께_답해도_공고를_빠뜨리지_않는다(question, added):
+    documents = {"posting": {"공b": "- 수습 2개월, 급여 전액 지급"}, "contract": {"계b": "수습: 4개월간 월급의 85%"}}
+    sentences = [ask._Sentence(text="월급의 85%를 받아요.", refs=["계b"]), ask._Sentence(text="최저임금의 90% 이상이에요.", refs=["1"])]
+    ask._add_posting_line(sentences, question, documents)
+    assert [s.refs for s in sentences] == ([["계b"], ["공b"], ["1"]] if added else [["계b"], ["1"]])
