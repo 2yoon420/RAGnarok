@@ -212,11 +212,11 @@ function card(item, n) {
   return node;
 }
 
-// 왼쪽은 살펴본 결과와 회사에 물어볼 말, 오른쪽은 관련 법령
+// 왼쪽은 살펴본 결과와 회사에 물어볼 말, 오른쪽은 관련 법령. 우대는 살펴본 결과만 보여 준다
 function detail(item) {
   const left = el("div"), right = el("div"), check = look(item.status).check;
-  if (item.explanation) left.append(el("small", "", "살펴본 결과"), el("p", "", item.explanation));
-  if (!check) right.append(el("p", "note", TEXT.contract.noGrounds));
+  const why = item.explanation || (check ? "" : item.title);
+  if (why) left.append(el("small", "", "살펴본 결과"), el("p", "", why));
   if (check && item.question) {
     const copy = button("cmp-copy", async () => {
       try { await navigator.clipboard.writeText(item.question); copy.textContent = "복사했어요"; } catch { copy.textContent = "복사하지 못했어요"; }
@@ -224,7 +224,8 @@ function detail(item) {
     }, "질문 복사");
     left.append(el("small", "", "회사에 이렇게 물어보세요"), el("p", "cmp-ask", item.question), copy);
   }
-  if (check) right.append(...grounds(item));
+  if (!check) return el("div", "cmp-detail", left);
+  right.append(...grounds(item));
   return el("div", "cmp-detail", left, right);
 }
 function grounds(item) {
