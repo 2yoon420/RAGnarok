@@ -108,7 +108,6 @@ document.querySelectorAll(".choice").forEach((b) => b.addEventListener("click", 
   setMode(b.dataset.mode);
   show("input");
 }));
-$("edit").addEventListener("click", goInput);
 $("fail-edit").addEventListener("click", goInput);
 $("restart").addEventListener("click", () => {
   document.querySelectorAll("input[name=size]").forEach((r) => { r.checked = false; });
@@ -313,7 +312,7 @@ function finish(kind, body, result) {
   const docs = result.documents || { posting: body.posting, mine: mineOf(kind, body) };
   const items = result.items || [];
   if (kind === "resume" && result.example && !result.suggestions?.length) result.suggestions = SAMPLE.resume.result.suggestions;
-  sessions[kind] = { result, items, body, docs, kind: null, picked: firstOpen(kind, items), thread: [], used: [] };
+  sessions[kind] = { result, items, body, docs, kind: null, picked: [], thread: [], used: [] };
   setMode(kind);
   drawResult();
   show("result", false);
