@@ -1,6 +1,7 @@
 """질문에 답하기를 가짜 모델과 가짜 벡터 DB로 확인한다. 공고와 계약서는 직접 지은 글이다."""
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -423,6 +424,8 @@ def test_다친_이야기가_없으면_산재_보상_조항을_주지_않는다(
         ("연차를 못 쓰게 해요", "근로기준법 제60조제5항", "막대한 지장이 없으면 시기를 변경할 수 없어요.", True),
         ("몇 시간 일하나요?", "근로기준법 제51조제1항", "일주일에 최대 48시간까지 일할 수 있어요.", False),
         ("안 쓴 연차는요?", "근로기준법 제61조제1항", "귀책사유가 없을 경우 보상 의무가 없고, 조치를 하면 보상하지 않아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "회사が 파산하면 임금을 먼저 받아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "회사가 파산하면 임금을 먼저 받아요.", True),
         ("월급을 미리 받나요?", "근로기준법 제45조", "비상(非常)한 경우에는 청구하면 미리 받아요.", True),
         ("고등학생도 밤에 일하나요?", "근로기준법 제70조제2항", "본인의 동의와 장관의 인가가 있어야 해요.", True),
         ("계약이 끝났어요", "기간제법 제4조제2항", "2년 이상 일하면 기간의 정함이 없는 계약으로 봐요.", False),
@@ -805,7 +808,7 @@ def test_앞_문장을_빼면_이음말을_다듬는다(model):
         ("벌금을 내야 해요.", ["계b"]),
         ("계약서도 같은 내용을 적고 있어요.", ["계b"]),
     ]
-    result = answer_question("제 월급은 얼마인가요?", POSTING, CONTRACT, "5~29명")
+    result = answer_question("제 월급은 얼마인가요?", "", CONTRACT, "5~29명")
     assert result["answer"] == "월급은 2,200,000원이에요.\n또한 월급이 계약서에 적혀 있어요."
 
 
@@ -877,7 +880,7 @@ def test_수습_급여의_비율은_기준이_다르다고_알린다(model, ques
 def test_공고와_계약서가_다르면_어느_문서인지_밝힌다(model):
     model.sentences = [("월급은 230만원이에요.", ["공b"]), ("월급은 2,200,000원이에요.", ["계b"])]
     first, second = answer_question("월급이 얼마인가요?", POSTING, CONTRACT, "5~29명")["answer"].split("\n")
-    assert first.startswith("공고에는") and second.startswith("계약서에는")
+    assert first.startswith("공고를 보면") and second.startswith("계약서를 보면")
 
 
 def test_공고의_조건을_그대로_지켜야_한다고_말하지_않는다(model):
@@ -976,7 +979,7 @@ def test_채우지_않은_빈칸은_빈칸이라고_알려_주고_출처는_원�
     model.sentences = [("계약서의 주휴일 칸은 비어 있어요.", ["근무일: 매주 5일"])]
     result = answer_question("쉬는 날이 있나요?", POSTING, f"{CONTRACT}\n{line}", "5~29명")
     assert "근무일: 매주 5일, 주휴일 [빈칸]" in model.users[0]
-    assert result["sources"][-1]["text"] == line
+    assert line in [source["text"] for source in result["sources"]]
 
 
 def test_퇴직금이_월급에_포함됐다는_말로_결론을_내리지_않는다(model):
@@ -1128,3 +1131,337 @@ def test_조건이_많은_질문은_조문과_대조한_답을_한다(model, mon
 def test_일부_경우에만_맞는_말은_조건을_함께_쓴다(title, text, shown):
     law = ask.Law(title, None, "요구 서면 30일이 되는 날", 1, "law", None, None)
     assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), "", {"1": law}, {}, False) is shown
+
+
+# 2026-12-30 오답 점검에서 나온 다섯 원인. 여기의 질문은 점검에 쓴 것과 다르게 적었다.
+@pytest.mark.parametrize("question, size", [
+    ("직원이 4명인 회사면 연차는 며칠인가요?", "4명 이하"),
+    ("5인 미만 사업장도 연차가 있나요?", "4명 이하"),
+    ("직원이 세 명뿐인데 연차가 있나요?", "4명 이하"),
+    ("직원 12명인 회사인데 연차는요?", "5~29명"),
+    ("직원이 4명으로 줄면 연차는요?", "4명 이하"),
+    ("직원 두 명인 빵집인데 연차가 있나요?", "4명 이하"),
+    ("직원이 저까지 포함해서 4명이에요. 연차가 있나요?", "4명 이하"),
+    ("알바생 3명 있는 분식집인데 연차가 있나요?", "4명 이하"),
+    ("직원 중에 휴직한 사람이 2명이에요. 연차가 있나요?", None),
+    ("직원이 50명인 회사로 옮기면 연차가 생기나요?", "30명 이상"),
+    # 회사의 크기가 아니거나 하나로 정할 수 없는 말
+    ("직원 3명이 한꺼번에 그만뒀는데 저도 해고되나요?", None),
+    ("직원 4명이 야근하면 수당을 받나요?", None),
+    ("우리 팀은 직원이 3명인데 연차가 있나요?", None),
+    ("아이가 2명인데 육아휴직을 쓸 수 있나요?", None),
+    ("주휴수당은 직원이 5명 이상인 회사만 주나요?", None),
+    ("직원 10명 미만인 회사도 연차가 있나요?", None),
+    ("5인 미만 회사가 아닌데 연차가 있나요?", None),
+])
+def test_질문에_적은_회사_규모를_읽는다(question, size):
+    assert ask._read_size(question)[0] == size
+
+
+def test_고른_규모와_달라도_질문에_적은_규모로_답하고_알린다():
+    result = answer_question("직원이 3명인 회사도 연차가 있나요?", POSTING, CONTRACT, "30명 이상")
+    assert "이 회사에는 적용되지 않아요: 근로기준법 제60조제1항" in result["answer"]
+    assert "고른 규모(30명 이상)가 아니라 4명 이하" in result["warning"]
+    result = answer_question("직원이 50명인 회사면 연차가 있나요?", POSTING, CONTRACT, "4명 이하")
+    assert "적용되지 않아요" not in result["answer"] and titles(result) == ["근로기준법 제60조제1항"]
+    result = answer_question("직원 3명인데 시급 12,000원으로 연장근로를 2시간 하면 얼마를 받나요?", "", "", "30명 이상")
+    assert "24,000원을" in result["answer"]
+    assert answer_question("연차가 있나요?", POSTING, CONTRACT, "30명 이상")["warning"] is None
+
+
+def test_어떤_회사에_적용되는지는_저장된_값으로_알린다(model):
+    # 모든 회사에 적용되는 조항을 5명 이상에만 적용된다고 말하면 뺀다
+    model.sentences = [("해고예고는 5명 이상인 회사에만 적용돼요.", ["근로기준법 제26조"])]
+    result = answer_question("5인 미만 회사도 해고를 예고해야 하나요?", POSTING, CONTRACT, "30명 이상")
+    second, first, *rest = result["answer"].split("\n")
+    assert first == "회사 규모와 관계없이 적용되는 조항이에요: 근로기준법 제26조(해고의 예고)."
+    assert "제23조제1항" in second and "적용되지 않아요" in second and rest == [SEE_SOURCES]
+    assert "제11조" not in model.users[0] and ask.SCOPE_BY_CODE in model.users[0]
+    # 규모를 묻지 않았으면 덧붙이지 않는다
+    assert "관계없이" not in answer_question("해고를 예고해야 하나요?", POSTING, CONTRACT, "30명 이상")["answer"]
+
+
+def test_법_전체의_적용을_물으면_두_항을_함께_준다(model):
+    model.sentences = [("4명 이하인 회사에도 일부 조항은 적용돼요.", ["근로기준법 제11조제2항"])]
+    result = answer_question("5인 미만 회사도 근로기준법이 적용되나요?", POSTING, CONTRACT, "30명 이상")
+    assert "제11조제1항" in model.users[0] and "제11조제2항" in model.users[0]
+    assert "일부 조항은 적용돼요" in result["answer"]
+
+
+def make_law(title, text, employees=1, heading=None):
+    return ask.Law(title=title, heading=heading, text=text, min_employees=employees, kind="law", url=None, page=None)
+
+
+NIGHT = make_law("근로기준법 제70조제2항", "임산부와 18세 미만자를 오후 10시부터 오전 6시까지 근로시키지 못한다. 고용노동부장관의 인가를 받으면 그러하지 아니하다. 18세 미만자의 동의가 있는 경우")
+LEAVE = make_law(f"{EQUALITY} 시행령 제10조", "계속 근로한 기간이 6개월 미만인 근로자가 신청한 경우를 말한다")
+CLOSED = make_law("근로기준법 제46조제1항", "사용자의 귀책사유로 휴업하면 평균임금의 100분의 70 이상을 지급한다", 5)
+REST = make_law("근로기준법 제55조제1항", "1주에 평균 1회 이상의 유급휴일을 보장하여야 한다")
+SCOPE = make_law("근로기준법 제11조제1항", "상시 5명 이상의 근로자를 사용하는 모든 사업에 적용한다", heading="적용 범위")
+
+
+@pytest.mark.parametrize("text, law, kept", [
+    ("18세 미만은 오후 10시부터 오전 6시까지 일을 시킬 수 없어요.", NIGHT, True),
+    ("16세 미만은 오후 10시부터 오전 6시까지 일을 시킬 수 없어요.", NIGHT, False),
+    ("16살 미만은 오후 10시 이후에 일을 시킬 수 없어요.", NIGHT, False),
+    ("일한 기간이 6개월 미만이면 회사가 육아휴직을 허용하지 않을 수 있어요.", LEAVE, True),
+    ("입사한 지 6개월 미만이면 육아휴직을 신청할 수 없어요.", LEAVE, False),
+    ("육아휴직은 6개월 이상 일한 경우에만 적용돼요.", LEAVE, False),
+    ("육아휴직을 쓰려면 6개월 이상 일해야 해요.", LEAVE, False),
+    ("휴업수당은 5명 이상인 회사에 적용돼요.", CLOSED, True),
+    ("이 규정은 사업장의 규모와 관계없이 적용돼요.", CLOSED, False),
+    ("이 규정은 회사 규모와 관계없이 적용돼요.", REST, True),
+    ("유급휴일은 5명 이상인 회사에만 적용돼요.", REST, False),
+    ("5명 미만인 회사는 유급휴일을 주지 않아도 돼요.", REST, False),
+    ("근로기준법은 5명 이상인 회사에만 적용돼요.", SCOPE, False),
+    ("직원이 3명인 가게는 근로기준법 적용 대상이 아니에요.", SCOPE, False),
+    ("근로기준법은 5명 이상인 사업에 적용돼요.", SCOPE, True),
+])
+def test_조문과_다른_기준을_말하면_뺀다(text, law, kept):
+    question = "직원이 3명인 회사에서 5명 미만이면요? 16살이에요"
+    sentence = ask._Sentence(text=text, refs=["1"])
+    assert ask._is_supported(sentence, question, {"1": law}, {}, False) is kept
+
+
+JOB = "달빛 빵집 채용\n고용형태: 정규직\n근무시간: 하루 8시간"
+TERM = "계약서\n계약기간: 2027년 1월 1일부터 2027년 6월 30일까지\n근로시간: 10:00~20:00"
+
+
+def test_공고의_조건만_답하면_계약서의_같은_항목을_덧붙인다(model):
+    model.sentences = [("공고에는 정규직이라고 적혀 있어요.", ["공b"])]
+    result = answer_question("정규직 맞나요?", JOB, TERM, "30명 이상")
+    assert "계약서에는 이렇게 적혀 있어요: 계약기간: 2027년 1월 1일부터 2027년 6월 30일까지" in result["answer"]
+    assert {s["kind"] for s in result["sources"]} == {"posting", "contract"}
+    model.sentences = [("공고에는 하루 8시간 일한다고 적혀 있어요.", ["공c"])]
+    assert "10:00~20:00" in answer_question("하루에 몇 시간 일해요?", JOB, TERM, "30명 이상")["answer"]
+    # 이미 계약서도 말했거나, 공고만 물었거나, 계약서에 그 항목이 없으면 그대로 둔다
+    model.sentences = [("공고에는 정규직이라고 적혀 있어요.", ["공b"]), ("계약서에는 6월 30일까지예요.", ["계b"])]
+    assert "이렇게" not in answer_question("정규직 맞나요?", JOB, TERM, "30명 이상")["answer"]
+    model.sentences = [("공고에는 정규직이라고 적혀 있어요.", ["공b"])]
+    assert "계약서" not in answer_question("공고에는 정규직이라고 돼 있나요?", JOB, TERM, "30명 이상")["answer"]
+    assert "계약서" not in answer_question("정규직 맞나요?", JOB, "계약서\n임금: 월 230만 원", "30명 이상")["answer"]
+
+
+def test_18세_미만의_예외와_문서의_시간을_바르게_옮긴다(model):
+    ok = ask._is_supported
+    exception = ask._Sentence(text="본인이 동의하고 고용노동부장관의 인가를 받으면 일할 수 있어요.", refs=["1"])
+    assert ok(exception, "고2인데 일요일에 일해도 되나요?", {"1": NIGHT}, {}, False)
+    # 임신했는지, 나이가 어떤지 모르면 동의만 말하는 문장은 그대로 뺀다
+    assert not ok(exception, "임산부는 밤에 일해도 되나요?", {"1": NIGHT}, {}, False)
+    # 직원 수와 관계없다는 말도 저장된 값과 견준다
+    text = "휴업수당은 직원 수와 관계없이 받을 수 있어요."
+    assert not ok(ask._Sentence(text=text, refs=["1"]), "휴업수당은요?", {"1": CLOSED}, {}, False)
+    # 10:00~20:00은 휴게시간을 빼면 10시간이 아니다. 모델의 계산 대신 계약서의 줄을 보여 준다
+    rest = TERM + ", 휴게 1시간"
+    model.sentences = [("계약서에는 하루 9시간 일해요.", ["계c"])]
+    assert "하루 9시간" in answer_question("하루에 몇 시간 일해요?", JOB, rest, "30명 이상")["answer"]
+    model.sentences = [("공고에는 하루 8시간 일해요.", ["공c"]), ("계약서에는 하루 10시간 일해요.", ["계c"])]
+    answer = answer_question("하루에 몇 시간 일해요?", JOB, TERM, "30명 이상")["answer"]
+    assert "10시간" not in answer and "계약서에는 이렇게 적혀 있어요: 근로시간: 10:00~20:00" in answer
+
+
+@pytest.mark.parametrize("line, hours", [
+    ("근무시간 09:30~18:30 (휴게 1시간)", {"8"}),
+    ("09:00~18:00, 휴게 12:00~13:00", {"8"}),
+    ("10:00~20:00, 휴게 1시간", {"9"}),
+    ("10:00~20:00", set()),
+])
+def test_문서의_시각에서_휴게시간을_빼고_센다(line, hours):
+    assert ask._worked_hours(line) == hours
+
+
+@pytest.mark.parametrize("question, fixed", [
+    ("17살인데 밤 11시까지 일해도 되나요?", True), ("고2인데 일요일에 알바해도 되나요?", True),
+    ("만 18세인데 밤에 일해도 되나요?", False), ("16살인데 휴일에 일하면 수당이 얼마예요?", False),
+    ("14살인데 밤에 일해도 되나요?", False), ("고등학생인데 하루에 몇 시간 일하나요?", False),
+])
+def test_18세_미만의_야간과_휴일근로는_정해_둔_답을_쓴다(question, fixed):
+    assert bool(ask._MINOR_AT_NIGHT.search(question)) is fixed
+    assert "18세 미만" in ask.MINOR_ANSWER and "인가" in ask.MINOR_ANSWER
+
+
+@pytest.mark.parametrize("question, grade", [
+    ("일주일 중 3일만 야간 근무를 하는데 연차가 생기나요?", False), ("야간 근무 중 1시간은 쉴 수 있나요?", False),
+    ("한 달 중 3번은 주말에 일해야 하나요?", False), ("5명 중 3명이 밤에 일해도 되나요?", False),
+    ("1년 중 3개월만 야간 근무해도 되나요?", False), ("일주일 중 2일은 휴일로 쉬어야 하나요?", False),
+    ("중3인데 주말에 알바해도 되나요?", True), ("고 3 학생인데 주말에 근무해도 되나요?", True),
+    ("고3일 때 밤에 일해도 되나요?", True), ("고3 일요일에 일해도 되나요?", True), ("고1 주말 알바 되나요?", True),
+])
+def test_며칠_중_며칠이라는_말을_학년으로_읽지_않는다(question, grade):
+    assert bool(re.search(ask._MINOR, question)) is grade
+    assert bool(ask._MINOR_AT_NIGHT.search(question)) is grade
+
+
+def test_몇_명부터_적용되는지_물으면_저장된_값으로_답한다(model):
+    answer = answer_question("해고예고는 직원이 몇 명 이상인 회사부터 하나요?", POSTING, CONTRACT, "30명 이상")["answer"]
+    assert "회사 규모와 관계없이 적용되는 조항이에요: 근로기준법 제26조" in answer
+    assert "상시 5명 이상인 회사에 적용되는 조항이에요: 근로기준법 제23조제1항" in answer
+
+
+def test_직원_수를_크기로_읽지_못하면_적용_범위_조항을_남겨_둔다(model):
+    # 조항을 빼 버리면 모델이 적은 직원 수를 보고도 모든 회사에 적용되는 것처럼 답한다
+    question = "사장님 말로는 직원은 저까지 해서 3명 정도라는데 근로기준법 적용 대상인가요?"
+    assert ask._read_size(question)[0] is None and ask._FEW_WORKERS.search(question)
+    answer_question(question, POSTING, CONTRACT, "30명 이상")
+    assert "제11조제1항" in model.users[0]
+
+
+def test_직원_수를_읽지_못해도_작은_회사에_적용되지_않는_조항임을_알린다(model):
+    model.sentences = [("정당한 이유 없이 해고할 수 없어요.", ["근로기준법 제23조제1항"])]
+    question = "직원 셋 중 2명이 나가고 저만 남았는데 이유 없이 해고될 수 있나요?"
+    assert ask._read_size(question)[0] is None
+    answer = answer_question(question, POSTING, CONTRACT, "30명 이상")["answer"]
+    assert answer.startswith("상시 5명 이상인 회사에 적용되는 조항이에요: 근로기준법 제23조제1항")
+
+
+@pytest.mark.parametrize("question, asks", [
+    ("일찍 퇴사하면 연수비를 토해내야 하나요?", True), ("3개월 전에 그만두면 월급에서 50만 원을 깐대요", True),
+    ("1년을 못 채우면 손해배상을 하라는데요?", True),
+    ("제가 실수로 기계를 망가뜨리면 회사가 손해배상을 청구할 수 있나요?", True),
+    ("회사가 근로조건을 어기면 제가 손해배상을 받을 수 있나요?", False), ("계약과 다르면 손해배상을 받을 수 있나요?", False),
+    ("불합격하면 이력서를 반환받을 수 있나요?", False), ("퇴사하면 마지막 월급은 언제 받나요?", False),
+    ("퇴사하면 교육받은 기간도 근속에 들어가나요?", False), ("월급에서 세금을 얼마나 빼나요?", False),
+])
+def test_일찍_그만두면_돈을_내라는_약정을_알아본다(question, asks):
+    assert bool(ask.re.search(ask._PAYS_BACK, question)) is asks
+
+
+PENALTY = make_law(ask.PENALTY_CLAUSE_LAW, "사용자는 근로계약 불이행에 대한 위약금 또는 손해배상액을 예정하는 계약을 체결하지 못한다")
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("회사는 위약금을 미리 정하는 계약을 맺을 수 없어요.", True),
+    ("교육비를 반환하는 약정은 위약 예정 금지 조항의 적용 대상이 아니에요.", False),
+    ("위약금을 미리 정하는 계약은 금지하지만, 교육비 반환 약정에 대해서는 규정하지 않아요.", True),
+    ("그 약정은 무효예요.", False), ("교육비를 돌려주지 않아도 돼요.", False),
+    ("회사는 손해배상을 청구할 수 없어요.", False), ("위약금을 낼 의무가 없어요.", False),
+])
+def test_위약금_조항으로_약정의_효력까지_단정하지_않는다(text, kept):
+    sentence = ask._Sentence(text=text, refs=["1"])
+    assert ask._is_supported(sentence, "교육비를 물어내야 하나요?", {"1": PENALTY}, {}, False) is kept
+
+
+def test_위약금_약정은_문장이_빠져도_조문의_내용을_알린다(model, monkeypatch):
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: ([PENALTY] if PENALTY.title in titles else []) + real(titles))
+    model.sentences = [("그 약정은 무효예요.", ["1"])]
+    result = answer_question("1년 안에 그만두면 교육비를 물어내야 하나요?", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"].split("\n") == [ask.PENALTY_CLAUSE_ANSWER, ask.TRAINING_COST_LIMIT]
+    assert titles(result) == [PENALTY.title]
+
+
+def test_계약서의_조건만_답하면_공고의_같은_항목을_덧붙인다(model):
+    posting, contract = "가게 채용\n- 수습 1개월, 급여 동일", "계약서\n수습: 3개월, 월급의 90%"
+    model.sentences = [("수습 기간은 3개월이에요.", ["계b"])]
+    answer = answer_question("수습은 몇 달이에요?", posting, contract, "30명 이상")["answer"]
+    assert answer == "계약서를 보면 수습 기간은 3개월이에요.\n공고에는 이렇게 적혀 있어요: 수습 1개월, 급여 동일"
+    # 계약서만 물었거나 공고에 그 항목이 없으면 그대로 둔다
+    assert "공고" not in answer_question("계약서에 수습은 몇 달이에요?", posting, contract, "30명 이상")["answer"]
+    assert "공고" not in answer_question("수습은 몇 달이에요?", "가게 채용", contract, "30명 이상")["answer"]
+
+
+@pytest.mark.parametrize("question, fine", [
+    ("지각하면 벌금 5만 원을 낸다는 규정이 있어요.", True), ("무단결근하면 패널티로 10만 원을 뗀대요", True),
+    ("월급을 안 주면 사장님이 벌금을 내나요?", False), ("퇴사 후에 돈을 안 주면 회사가 벌금을 내나요?", False),
+    ("규정을 어기면 처벌이나 벌금이 있나요?", False), ("벌금이 얼마예요?", False),
+])
+def test_회사가_걷는_벌금과_법의_벌칙을_구분한다(question, fine):
+    assert bool(ask.re.search(ask._COMPANY_FINE, question)) is fine
+
+
+def test_회사가_걷는_벌금에는_위약금과_감급_한도를_알린다(model, monkeypatch):
+    cut = make_law(ask.PAY_CUT_LAW, "감급의 제재를 정할 경우에 그 감액은 1회의 금액이 평균임금의 1일분의 2분의 1을 초과하지 못한다", 5)
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law for law in (PENALTY, cut) if law.title in titles] + real(titles))
+    model.sentences = [("벌금을 내야 해요.", [PENALTY.title])]
+    result = answer_question("지각하면 벌금 5만 원을 낸다는 규정이 있어요.", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"].split("\n") == [ask.PENALTY_CLAUSE_ANSWER, ask.PAY_CUT_ANSWER]
+    assert titles(result) == [PENALTY.title, cut.title]
+
+
+@pytest.mark.parametrize("text, reversed_", [
+    ("최저임금액의 90% 이하로 지급할 수 있어요.", True),
+    ("최저임금의 90% 미만으로는 지급할 수 없어요.", False), ("최저임금의 90% 이상을 받을 수 있어요.", False),
+])
+def test_수습의_최저임금_기준을_거꾸로_쓴_문장을_알아본다(text, reversed_):
+    assert bool(ask._REVERSED_LIMIT.search(text)) is reversed_
+
+
+@pytest.mark.parametrize("question, added", [("수습 때 돈을 다 받나요?", True), ("수습 중에 해고되나요?", False)])
+def test_수습_급여를_법령과_함께_답해도_공고를_빠뜨리지_않는다(question, added):
+    documents = {"posting": {"공b": "- 수습 2개월, 급여 전액 지급"}, "contract": {"계b": "수습: 4개월간 월급의 85%"}}
+    sentences = [ask._Sentence(text="월급의 85%를 받아요.", refs=["계b"]), ask._Sentence(text="최저임금의 90% 이상이에요.", refs=["1"])]
+    ask._add_posting_line(sentences, question, documents)
+    assert [s.refs for s in sentences] == ([["계b"], ["공b"], ["1"]] if added else [["계b"], ["1"]])
+
+
+@pytest.mark.parametrize("title, text, kept", [
+    ("제60조제2항", "매월 개근(출근일 80% 이상)해야 해요.", False),
+    ("제60조제2항", "1개월 동안 출근률이 80% 이상인 경우에만 연차가 부여돼요.", False),
+    ("제60조제2항", "각 월에 80% 이상 출근하고 개근해야 해당 일수를 부여받아요.", False),
+    ("제60조제2항", "출근률이 80% 미만이면 연차가 부여되지 않을 수 있어요.", False),
+    ("제60조제2항", "1년 미만이거나 80% 미만 출근하면 개근한 1개월마다 1일씩 연차가 주어져요.", True),
+    ("제60조제2항", "1개월 개근하면 1일이고, 1년간 80% 이상 출근하면 15일이에요.", True),
+    ("제60조제2항", "출근율이 80% 미만이면 15일의 연차는 받지 못해요.", True),
+    ("제61조제1항", "회사가 서면으로 촉구하고, 그 후에도 사용자가 사용 시기를 정하지 않으면 보상 의무가 없어요.", False),
+    ("제61조제1항", "회사가 촉구했는데도 근로자가 정하지 않아 회사가 쓸 날을 알리면 보상 의무가 없어요.", True),
+    ("제26조", "근로기간이 3개월 미만이면 해고 예고 없이 30일분 통상임금만 지급하면 돼요.", False),
+    ("제26조", "3개월 미만이면 해고예고수당을 받을 수 있어요.", False),
+    ("제26조", "3개월 미만이면 해고예고수당을 받을 수 없어요.", True),
+    ("제26조", "3개월 미만이면 예고하지 않아도 되고 30일분 통상임금을 지급할 필요도 없어요.", True),
+    ("제26조", "30일 전에 예고하지 않으면 30일분 통상임금을 지급해야 하지만, 3개월 미만이면 예외예요.", True),
+])
+def test_연차와_해고_예고의_조건을_바꿔_쓴_문장을_뺀다(title, text, kept):
+    laws = {"제60조제2항": "1년 미만인 근로자 또는 1년간 80퍼센트 미만 출근한 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다. 1년간 80퍼센트 이상 출근한 근로자에게 15일",
+            "제61조제1항": "사용자가 서면으로 촉구하였음에도 근로자가 사용하지 아니하면 보상할 의무가 없다",
+            "제26조": "30일 전에 예고하지 아니하면 30일분 이상의 통상임금을 지급하여야 한다. 3개월 미만인 경우에는 그러하지 아니하다"}
+    law = make_law(f"근로기준법 {title}", laws[title])
+    assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), "알려 주세요", {"1": law}, {}, False) is kept
+
+
+@pytest.mark.parametrize("question, fixed", [
+    ("연차를 안 쓰면 회사가 무조건 돈으로 줘야 하죠?", True), ("남은 연차는 해가 바뀌면 사라지나요?", True),
+    ("연차를 쓰라는 메일에 답을 안 했어요. 보상은 못 받나요?", True), ("연차를 쓰면 월급에서 돈을 빼나요?", False),
+    ("퇴사할 때 남은 연차는 돈으로 받나요?", False), ("안 쓴 연차수당은 얼마인가요?", False),
+    ("연차를 못 쓰게 하면 어떻게 하나요?", False), ("계약서에 안 쓴 연차 보상이 있나요?", False),
+])
+def test_안_쓴_연차의_보상은_정해_둔_답을_쓴다(question, fixed, model, monkeypatch):
+    assert bool(ask._UNUSED_LEAVE.search(question)) is fixed
+    laws = [make_law(title, "원문", 5) for title in ask.UNUSED_LEAVE_LAWS]
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: laws if list(titles) == list(ask.UNUSED_LEAVE_LAWS) else real(titles))
+    if fixed:
+        assert answer_question(question, "", "", "5~29명")["answer"] == ask.UNUSED_LEAVE_ANSWER
+        # 4명 이하인 회사에는 적용되지 않는 조항이고, 규모를 모르면 조건을 붙여야 한다
+        for size in ("4명 이하", "모름"):
+            assert answer_question(question, "", "", size)["answer"] != ask.UNUSED_LEAVE_ANSWER
+
+
+def test_개근을_잘못_쓴_문장이_빠져도_한_달에_하루라고_알린다(model, monkeypatch):
+    law = make_law("근로기준법 제60조제2항", "1년 미만인 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다")
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: ([law] if law.title in titles else []) + [x for x in real(titles) if x.title != law.title])
+    model.sentences = [("매월 개근(출근일 80% 이상)해야 해요.", [law.title])]
+    result = answer_question("입사한 지 6개월인데 연차가 며칠 생기나요?", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"].startswith(ask.FIRST_YEAR_LEAVE) and "80%" not in result["answer"]
+    # 맞는 말을 이미 했으면 되풀이하지 않는다
+    model.sentences = [("1개월 개근할 때마다 1일이 생겨요.", [law.title])]
+    assert ask.FIRST_YEAR_LEAVE not in answer_question("입사한 지 6개월인데 연차가 며칠 생기나요?", POSTING, CONTRACT, "30명 이상")["answer"]
+
+
+@pytest.mark.parametrize("question, kept", [
+    ("일한 지 두 달 된 수습인데 예고 없이 해고하면 30일치 월급을 받나요?", True),
+    ("수습 중에는 이유 없이 해고해도 되나요?", False), ("입사한 지 12개월인데 해고예고수당을 받나요?", False),
+])
+def test_3개월이_안_됐다고_적은_사람에게만_그_결론을_말한다(question, kept):
+    law = make_law("근로기준법 제26조", "30일 전에 예고하지 아니하면 30일분 이상의 통상임금을 지급하여야 한다. 3개월 미만인 경우에는 그러하지 아니하다")
+    sentence = ask._Sentence(text="3개월 미만 근무했으므로 예고 없이 해고해도 30일분 통상임금을 지급받지 않아요.", refs=["1"])
+    assert ask._is_supported(sentence, question, {"1": law}, {}, False) is kept
+
+
+@pytest.mark.parametrize("question, fixed", [
+    ("사직서를 냈는데 연차가 8일 남았어요. 돈으로 받을 수 있나요?", True), ("계약이 끝날 때 못 쓴 연차는 사라지나요?", True),
+    ("퇴사할 때 남은 연차는 돈으로 받나요?", True), ("그만두면 안 쓴 연차는 어떻게 되나요?", True),
+    ("퇴사하면 퇴직금과 남은 연차는 언제 받나요?", False), ("퇴사 전에 연차를 써도 되나요?", False),
+])
+def test_그만둘_때_남은_연차는_조문에_없다고_알린다(question, fixed):
+    assert bool(ask._LEAVE_AT_EXIT.search(question)) is fixed and not ask._UNUSED_LEAVE.search(question)

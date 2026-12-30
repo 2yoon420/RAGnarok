@@ -97,11 +97,49 @@ _NEW_MINIMUM = re.compile(
 NEW_MINIMUM_LAWS = (f"{LABOR} 제17조제2항", f"{LABOR} 시행령 제8조의2", f"{MINIMUM_WAGE} 제6조제3항")
 NEW_MINIMUM_ANSWER = """최저임금처럼 법령이 바뀌어 임금이 달라졌으면, 근로자가 요구할 때 바뀐 내용을 적은 서면을 주어야 해요.
 계약서에 적힌 임금이 새 최저임금보다 적으면, 그 부분은 새 최저임금만큼 주기로 한 것으로 봐요."""
+# 18세 미만인 사람과, 일을 시킬 수 없는 때
+# "일주일 중 3일", "근무 중 1시간"의 "중 3"과 "중 1"은 학년이 아니다.
+_MINOR = r"((?<!\d)1[3-7] ?(살|세)|18세 ?미만|미성년|청소년|중학생|고등학생|(?<![가-힣])[중고] ?[1-3](?!\d|시|회|번|명|개|달|주(?!말)|일(?! ?때)))"
+_NIGHT_OR_HOLIDAY = r"밤|야간|새벽|심야|늦게|휴일|주말|일요일|공휴일|(9|10|11|12) ?시(?!간)"
+# 모델은 예외만 쓰거나 "16세 미만"처럼 질문한 사람의 나이로 기준을 바꿔 쓴다. 수당을 묻거나 15세가 안 됐으면 다른 조항도 봐야 한다.
+_MINOR_AT_NIGHT = re.compile(
+    rf"^(?!.*(수당|얼마|배|돈|시급|임신|출산|자녀|아이|아들|딸|1[34] ?(살|세)|중 ?[12](?!\d)|몇 ?시간))(?=.*{_MINOR})(?=.*({_NIGHT_OR_HOLIDAY})).*(일|근무|근로|알바)"
+)
+MINOR_ANSWER = (
+    "18세 미만인 사람에게는 오후 10시부터 오전 6시까지와 휴일에 일을 시킬 수 없어요.\n"
+    "다만 본인이 동의하고 고용노동부장관의 인가까지 받으면 예외로 일할 수 있어요."
+)
+# 촉구하고 알리는 사람은 회사이고 쓸 날을 정하지 않은 사람은 근로자인데, 모델이 주어를 자주 바꿔 쓴다.
+# 퇴사할 때의 정산과 금액은 이 조문에 없으므로 정해 둔 답을 쓰지 않는다.
+_UNUSED = r"(안 ?쓴|못 ?쓴|안 ?쓰|못 ?쓰(?!게)|안 ?썼|못 ?썼|남은|남았|남으|미사용|사용하지 ?(않|못))"
+_LEAVING = r"(퇴사|퇴직|그만|이직|사직|사표|(회사를|회사에서) ?나(가|갈|간|오|온|왔)|계약(이|기간이)? ?(끝|만료|종료))"
+_UNUSED_LEAVE = re.compile(
+    rf"^(?!.*({_LEAVING}|공고|계약서|얼마|계산|통상 ?임금|평균 ?임금|이월))"
+    rf"(?=.*(연차.*({_UNUSED}|(쓰|사용하)(라|도록).*(답|서면|문자|메일|통보|알림))|{_UNUSED}.*연차))"
+    r".*(돈|수당|보상|현금|없어지|없어져|없어진|사라|소멸|날아|어떻게)"
+)
+UNUSED_LEAVE_LAWS = (f"{LABOR} 제60조제7항", f"{LABOR} 제61조제1항", f"{LABOR} 제61조제2항")
+UNUSED_LEAVE_ANSWER = """연차는 1년 동안 쓰지 않으면 없어져요. 다만 회사 탓으로 쓰지 못한 연차는 없어지지 않아요.
+회사가 아래 두 가지를 모두 했는데도 근로자가 쓰지 않아 없어진 연차는 회사가 보상할 의무가 없어요.
+- 남은 연차가 며칠인지 알려 주고, 쓸 날을 정해 달라고 서면으로 촉구
+- 근로자가 10일 안에 쓸 날을 정하지 않으면, 회사가 쓸 날을 정해 서면으로 통보
+둘 중 하나라도 하지 않았으면 이 규정으로 보상할 의무가 없다고 할 수 없어요. 서면을 보내야 하는 때는 아래 출처의 원문에서 확인해 주세요."""
+# 그만둘 때 남은 연차의 정산은 조문에 없다. 모델은 없어진 연차의 규정으로 받는다거나 못 받는다고 단정한다.
+_LEAVE_AT_EXIT = re.compile(
+    r"^(?!.*(퇴직금|공고|계약서|얼마|계산|통상 ?임금|평균 ?임금))"
+    rf"(?=.*{_LEAVING})(?=.*(연차.*{_UNUSED}|{_UNUSED}.*연차)).*(돈|수당|보상|현금|정산|받|없어지|없어져|사라|소멸|날아|어떻게)"
+)
+LEAVE_AT_EXIT_ANSWER = """그만둘 때 남은 연차를 돈으로 정산하는지는 이 서비스가 찾은 조문에 나와 있지 않아요. 고용노동부 상담전화 1350에서 확인할 수 있어요.
+1년 동안 쓰지 않아 이미 없어진 연차는, 회사가 서면으로 사용을 촉구하고 쓸 날을 서면으로 알리는 조치를 모두 했을 때만 보상할 의무가 없어요.
+회사 탓으로 쓰지 못한 연차는 1년이 지나도 없어지지 않아요."""
 FIXED_ANSWERS = (  # (질문, 함께 보여 줄 조항, 조문과 대조해 정해 둔 답)
     (_MEAL_IN_MINIMUM, (MINIMUM_WAGE_COUNTED, MINIMUM_WAGE_RATE), MEAL_ANSWER),
     (_AVERAGE_WAGE, AVERAGE_WAGE_LAWS, AVERAGE_WAGE_ANSWER),
     (_EARLY_SEVERANCE, EARLY_SEVERANCE_LAWS, EARLY_SEVERANCE_ANSWER),
     (_NEW_MINIMUM, NEW_MINIMUM_LAWS, NEW_MINIMUM_ANSWER),
+    (_MINOR_AT_NIGHT, (f"{LABOR} 제70조제2항",), MINOR_ANSWER),
+    (_UNUSED_LEAVE, UNUSED_LEAVE_LAWS, UNUSED_LEAVE_ANSWER),
+    (_LEAVE_AT_EXIT, UNUSED_LEAVE_LAWS, LEAVE_AT_EXIT_ANSWER),
 )
 
 # 짧게 일하는지 묻는 말. 짧게 일하면 보험이 적용되는 기준이 다르다.
@@ -115,6 +153,20 @@ LABOR_DAY_LAW = "노동절 제정에 관한 법률"
 _LABOR_DAY = re.compile(r"노동절|근로자의 ?날|메이 ?데이|5 ?월 ?1 ?일")
 _HOLIDAY_LAWS = (f"{LABOR} 제55조제2항", f"{LABOR} 시행령 제30조제2항", f"{HOLIDAY_RULE} 제2조")
 # 검색만으로는 잘 나오지 않거나 일부만 나오면 틀리기 쉬운 조항. 답은 적지 않고 볼 조항만 적는다.
+# 일찍 그만두거나 손해를 끼치면 돈을 내게 한다는 약정을 묻는 말. 이력서 반환이나 회사가 줄 돈을 묻는 말은 아니다.
+PENALTY_CLAUSE_LAW = f"{LABOR} 제20조"
+_TRAINING_COST = r"(교육|연수|훈련|유학|채용)(비|비용)"
+_PAYS_BACK = (
+    rf"{_TRAINING_COST}.*(물어|반환|배상|토해|돌려|갚|뱉|내라|내야|청구|공제|빼)"
+    r"|(그만두|그만둘|퇴사하|퇴직하|나가면|못 ?채우|안 ?채우|채우지|중간에|전에 나).*(물어내|물어 ?줘|배상|토해|뱉어|벌금|(월급|임금|급여|퇴직금)에서.{0,15}(빼|뺀|까|깐|공제|제하|제한))"
+    # 직원이 회사에게 받는 손해배상은 제외한다
+    r"|^(?!.*((제가|내가|근로자가|직원이) ((?!회사|사장|사업주|대표).)*손해 ?배상.{0,4}(받|청구)|손해 ?배상.{0,4}받을)).*손해 ?배상"
+)
+# "지각하면 벌금 5만 원"처럼 회사가 직원에게 걷는 돈. 회사가 법을 어겨 받는 벌칙을 묻는 말은 아니다.
+_COMPANY_FINE = (
+    r"^(?!.*(처벌|징역|과태료|벌칙(?!금)|(회사|사장님?|사업주|사용자)(은|는|이|가|도)? ?(얼마나 |얼마의 )?(벌금|페널티)))"
+    r".*(지각|결근|조퇴|실수|그만두|퇴사|규정|규칙|사규).*(벌금|벌칙금|[페패]널티)"
+)
 ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         r"해고|(잘|짤)(리|릴|려|렸|린)",
@@ -209,6 +261,10 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"육아 ?휴직.*(얼마|며칠|몇|언제까지|기간|나누|나눠|나눌|분할|쓸 수|쓰나|신청)",
         (f"{EQUALITY} 제19조제1항", f"{EQUALITY} 제19조제2항", f"{EQUALITY} 제19조의4제1항"),
     ),
+    (  # 일한 지 6개월이 안 됐을 때의 예외는 시행령에 있다
+        r"(?=.*육아 ?휴직).*(입사|신입|이직|근속|들어온|(일|근무|다닌|옮긴)한? ?지|얼마나 (일|다니|다녀|근무)|(개월|달) ?(차|째|됐|된|밖|안 ?[됐된]))",
+        (f"{EQUALITY} 제19조제1항", f"{EQUALITY} 시행령 제10조"),
+    ),
     (  # 유산하면 육아휴직이 끝나는 날이 따로 정해져 있다
         r"육아 ?휴직.*[유사]산|[유사]산.*육아 ?휴직",
         (f"{LABOR} 제74조제3항", f"{EQUALITY} 시행령 제14조제1항", f"{EQUALITY} 시행령 제14조제3항"),
@@ -230,6 +286,8 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"(월급|임금|급여|주급|시급|알바비).*(부모|엄마|아빠|어머니|아버지|보호자|친권자)|(부모|엄마|아빠|어머니|아버지|보호자|친권자).*(월급|임금|급여|주급|시급|알바비)",
         (f"{LABOR} 제43조제1항", f"{LABOR} 제68조"),
     ),
+    (rf"(?=.*{_MINOR}).*({_NIGHT_OR_HOLIDAY})", (f"{LABOR} 제70조제2항",)),
+    (rf"(?=.*{_MINOR}).*(몇 ?시간|최대|일주일|한 ?주|주당)", (f"{LABOR} 제69조",)),
     (r"^(?!.*휴[가직]).*(결혼|혼인|임신|출산).*(그만|퇴사|퇴직|사직|나가라|해고)", (f"{EQUALITY} 제11조제2항",)),
     (  # 며칠인지와 유급인지가 다른 항에 있다
         r"^(?!.*(해고|배우자|남편|아내|와이프|신랑|아빠)).*(출산|산전|산후).{0,6}휴가",
@@ -239,7 +297,16 @@ ALWAYS_READ: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"^(?!.*([유사]산|해고))(?=.*(배우자|남편|아내|와이프|신랑|아빠))(?=.*(출산|아[이기]를? ?낳))(?=.*(휴가|쉬|쉴|며칠))",
         tuple(f"{EQUALITY} 제18조의2제{n}항" for n in (1, 3, 4)),
     ),
+    # "교육비를 물어내라", "못 채우면 월급에서 뺀다"는 맞는 조항이 위에 나와도 재정렬 점수가 기준보다 낮아 버려진다.
+    (rf"위약|{_PAYS_BACK}", (PENALTY_CLAUSE_LAW,)),
+    (_COMPANY_FINE, (PENALTY_CLAUSE_LAW, f"{LABOR} 제95조")),
+    (rf"^(?=.*({_PAYS_BACK})).*(월급|임금|급여|시급)에서", (f"{LABOR} 제43조제1항",)),
     (r"휴게 ?시간|쉬는 ?시간", (f"{LABOR} 제54조제1항",)),
+    (r"^(?!.*수습).*최저 ?(임금|시급).{0,12}(적게|낮게|덜|미만|안 ?[주줘지])", (f"{MINIMUM_WAGE} 제6조제1항",)),
+    (  # 법 전체가 적용되는지 묻는 말. 4명 이하에도 일부가 적용된다는 제2항을 함께 봐야 한다
+        r"(근로기준법|근기법|노동법).{0,12}(적용|해당|지켜|보호)|상시 ?근로자|몇 ?(명|인) ?(부터|이상).{0,15}적용",
+        (f"{LABOR} 제11조제1항", f"{LABOR} 제11조제2항"),
+    ),
     # 짧게 일하면 빠지는 기준은 법이 아니라 시행령에 있다
     (rf"^(?!.*적[혀힌])(?=.*(국민 ?연금|(4|사)대 ?보험)).*{_SHORT_HOURS}", ("국민연금법 제8조제1항", "국민연금법 시행령 제2조")),
     (rf"^(?!.*적[혀힌])(?=.*(건강 ?보험|(4|사)대 ?보험)).*{_SHORT_HOURS}", ("국민건강보험법 제6조제2항", "국민건강보험법 시행령 제9조")),
@@ -274,9 +341,25 @@ _INJURY = re.compile(
 DISMISSAL_LAWS = (f"{LABOR} 제25조", f"{LABOR} 제30조")
 _RENEWAL = re.compile(r"갱신|재계약|만료|계약.*(끝나|끝났|종료)")
 _DISMISSAL = re.compile(r"해고|(잘|짤)(리|릴|려|렸|린)|부당|구제|노동위|복직|중간에|도중|쫓겨|내보")
+# 나이 기준. 모델이 "18세 미만"을 질문한 사람의 나이로 바꿔 "16세 미만"이라고 쓰면, 16살에게는 뜻이 반대가 된다.
+_CLOCK = re.compile(r"(\d{1,2}):(\d{2}) ?[~∼～–-] ?(\d{1,2}):(\d{2})")
+_HOURS = re.compile(r"(\d+(?:\.\d+)?) ?시간")
+_AGE_LIMIT = re.compile(r"(\d+) ?(?:세|살) ?(미만|이상|이하|초과)")
+MINOR_AT_NIGHT = "질문한 사람은 18세 미만이다. 나이 기준은 조문대로 '18세 미만'이라고 쓰고 질문한 사람의 나이로 바꿔 쓰지 않는다. 오후 10시부터 오전 6시까지와 휴일에 일을 시킬 수 없다는 것과, 본인이 동의하고 고용노동부장관의 인가까지 받으면 예외라는 것을 모두 쓴다."
 # 임산부는 두 경우를 함께 이르는 말이고 경우마다 조건이 다르다. 질문 뒤에 붙여 모델에만 준다.
 _EXPECTING = re.compile(r"임신|산후|출산|18세|청소년|고등학생|미성년")
 SPLIT_EXPECTING = "임산부는 임신 중인 근로자와 산후 1년이 지나지 않은 근로자를 함께 이르는 말이다. text에 '임산부'라고 쓰지 말고 '임신 중이면 ~', '산후 1년이 지나지 않았으면 ~'으로 나누어 따로 답한다."
+# 시행령 제10조는 회사가 허용하지 않아도 되는 경우다. 모델은 근로자가 신청할 수 없다는 금지로 바꿔 쓴다.
+LEAVE_UNDER_SIX_MONTHS = "신청하면 회사가 허용해야 한다는 것을 먼저 쓰고, 예외를 이어 쓴다. 일한 기간이 6개월 미만일 때는 육아휴직이 금지되는 것이 아니라 회사가 허용하지 않을 수 있는 것이다. '신청할 수 없다', '쓸 수 없다', '6개월 이상 일해야 한다'고 쓰지 않고 '회사가 허용하지 않을 수 있어요'라고 쓴다. 6개월은 오늘이 아니라 휴직을 시작하려는 날의 전날까지 일한 기간으로 센다는 것도 함께 쓴다."
+PENALTY_CLAUSE_ANSWER = "회사는 근로계약을 지키지 않았을 때 낼 위약금이나 손해배상액을 미리 정해 두는 계약을 맺을 수 없어요."
+PAY_CUT_LAW = f"{LABOR} 제95조"
+PAY_CUT_ANSWER = "취업규칙에 급여를 깎는 제재가 있어도, 한 번에 평균임금 1일분의 절반까지만 깎을 수 있고 모두 더해 한 번에 받는 임금의 10분의 1을 넘을 수 없어요."
+TRAINING_COST_LIMIT = "교육비를 돌려주기로 한 약정이 여기에 해당하는지는 이 조문만으로 알 수 없어요. 고용노동부 상담전화 1350에서 확인할 수 있어요."
+ACTUAL_DAMAGE_LIMIT = "실제로 생긴 손해를 회사가 청구할 수 있는지는 이 조문에 나와 있지 않아요."
+# 1년이 안 된 사람의 연차를 묻는 말
+_FIRST_YEAR = re.compile(r"(?=.*연차)(?=.*(며칠|몇 ?일|생기|생겨|있나|있어|없나|없어|나오|받)).*(개월|(한|두|세|석|네|넉|다섯|여섯|일곱|여덟|아홉|열|\d) ?달|신입|첫 ?해|1년 ?(미만|이 ?안|도 ?안))")
+FIRST_YEAR_LEAVE = "일한 지 1년이 안 됐으면 한 달을 개근할 때마다 연차가 1일 생겨요."
+LEAVE_EXCEPTION = "다만 휴직을 시작하려는 날의 전날까지 이 회사에서 일한 기간이 6개월 미만이면, 회사가 허용하지 않을 수 있어요."
 # 4대보험에 드는 기준을 묻는 말. 공고나 계약서에 적힌 내용을 물으면 문서대로 답하므로 뺀다.
 _NOT_ABOUT_DOCUMENT = r"^(?!.*(공고|계약서|적혀|적힌|쓰여|써 ?있)).*"
 _FOUR_INSURANCES = re.compile(_NOT_ABOUT_DOCUMENT + r"(4|사)대 ?보험")
@@ -311,6 +394,12 @@ _AVERAGED_HOURS = re.compile(r"탄력|단위 ?기간|유연 ?근[로무]")
 # 모델이 자주 빠뜨리거나 섞는 조건. 조문 뒤에 붙여 모델에만 주고, 화면의 출처와 근거 확인에는 쓰지 않는다.
 _AS_ANSWERED = "법이 아니라 고용노동부의 해석이므로 '고용노동부는 ~라고 봐요'처럼 쓰고, 법에 적혀 있다고 쓰지 않는다."
 READ_WITH_CARE = {
+    f"{LABOR} 제60조제2항": "일한 지 1년이 안 된 사람이 물으면 한 달을 개근할 때마다 1일이 생긴다고 먼저 쓴다. '1개월 개근'과 '1년간 80퍼센트 출근'은 다른 조건이다. 한 달 개근을 80퍼센트 출근으로 풀어 쓰지 않는다. 1년간 80퍼센트 미만 출근한 사람도 한 달을 개근하면 1일을 받으므로, 연차가 없다고 쓰지 않는다.",
+    f"{LABOR} 제26조": "계속 근로한 기간이 3개월 미만이면 예고하지 않아도 되고 30일분 통상임금도 주지 않아도 된다. 둘 중 하나는 해야 하는 것처럼 쓰지 않는다. 3개월이 넘었으면 수습 중이어도 예고해야 한다.",
+    PENALTY_CLAUSE_LAW: "회사가 위약금이나 손해배상액을 미리 정해 두는 계약을 맺을 수 없다는 조항이다. 실제로 생긴 손해를 나중에 청구할 수 있는지와 이미 쓴 교육비를 돌려주기로 한 약정의 효력은 이 조문에 없다. 그 약정이 효력이 없다거나 돈을 안 내도 된다고 쓰지 않는다.",
+    f"{LABOR} 제69조": "당사자가 합의하면 1일에 1시간, 1주에 5시간을 한도로 더 일할 수 있다는 것도 함께 쓴다. '최대 8시간'처럼 더한 숫자로 바꾸지 않는다.",
+    f"{LABOR} 제11조제1항": "4명 이하인 회사에도 제2항에 따라 일부 조항은 적용된다. '5명 이상에만 적용된다'고 쓰지 않고 두 항의 내용을 함께 쓴다.",
+    f"{LABOR} 제11조제2항": "4명 이하인 회사에도 이 법의 일부 조항은 적용된다고 쓴다. 이 법이 적용되지 않는다고 쓰지 않는다.",
     LATE: f"질문한 사람이 주휴수당을 받는지 먼저 쓴다. 결근한 날이 없으면 받는다는 조건도 함께 쓴다. {_AS_ANSWERED}",
     PART_CLOSED: f"한 주의 일부만 쉬었을 때만 쓴다. 휴업한 날을 결근으로 보지 않는다. {_AS_ANSWERED}",
     WEEK_CLOSED: f"한 주를 모두 쉬었을 때만 쓴다. 주휴일 몫을 못 받는다고 쓰지 않고 휴업수당에 들어간다고 쓴다. {_AS_ANSWERED}",
@@ -356,6 +445,10 @@ READ_WITH_CARE = {
     f"{LABOR} 제23조제1항": "전직은 다른 부서나 근무지로 옮기게 하는 일도 포함한다. 해고나 전직을 할 수 없다고만 쓰지 않고 정당한 이유가 필요하다고 쓴다.",
     f"{LABOR} 제38조제1항": "담보된 채권이 먼저라는 예외는 제2항의 최종 3개월분 임금에는 적용되지 않는다. 둘을 한 문장에 함께 쓴다.",
 }
+# 적용 범위만 정한 조항. 모델에 주면 "이 법은 5명 이상에만 적용된다"며 모든 회사에 적용되는 주휴일과 해고예고까지
+# 적용되지 않는다고 말한다. 조항마다 다른 규모는 저장된 값으로 코드가 알린다.
+SCOPE_ARTICLES = (f"{LABOR} 제11조", f"{LABOR} 시행령 제7조", f"{FIXED_TERM} 제3조", f"{HIRING} 제3조")
+SCOPE_BY_CODE = "이 법령들이 몇 명 이상인 회사에 적용되는지는 따로 알리므로 쓰지 않는다. 회사 규모는 말하지 않는다. 그래도 문장을 비워 두지 말고, 질문한 제도에 대해 법령이 정한 내용과 조건을 한 문장 이상 쓴다."
 SCOPE_LAWS = {  # 법: (적용되는 최소 인원, 적용 범위 조항)
     LABOR: (5, f"{LABOR} 제11조제2항"),
     FIXED_TERM: (5, f"{FIXED_TERM} 제3조제2항"),
@@ -369,10 +462,34 @@ _SMALL = re.compile(
     r"(?! ?이? ?(이상|넘|초과|(같이 |함께 |모두 )?(야근|연장|휴일|주말|잔업)))"
     r"|(?<![\d,])(5|다섯) ?(명|인) ?미만"
 )
+# 화면에서 규모를 골랐어도 질문에 회사의 직원 수를 적었으면 질문을 따른다. "직원 3명이 그만뒀는데", "우리 팀은 3명인데"는
+# 회사의 크기가 아니므로, 회사의 크기를 말하는 꼴만 본다.
+_PLACE = r"(?:회사|사업장|가게|매장|업체|기업|식당|카페|편의점|병원|학원|공장|곳)"
+_STATED_SIZE = re.compile(
+    r"(?:직원|근로자|종업원|사원|알바생?)(?:이|은|는|수가|수는)? ?(?:(?:저|나|본인|사장님?)(?:를|을|까지)? ?(?:포함|합쳐|빼고|해서)\S* ?)?(?:모두|전부|다 ?해서|총)? ?(\d+) ?(?:명|인) ?(이하|미만)?"
+    rf"(?= ?(?:이면|면|이라|이에요|예요|이고|뿐|밖에|짜리|규모|인데|인 |(?:이 )?있는 |이 전부|이 다|(?:으로|까지) ?(?:줄|늘)|(?:인|있는|이 있는)? ?(?:작은 |동네 )?{_PLACE})|[,.?!]|$)"
+    rf"|(?<![\d,])(\d+) ?(?:명|인) ?(이하|미만)?(?:의|인|짜리| ?규모의?)? ?(?:작은 |동네 )?{_PLACE}"
+    r"|(?<![\d,])(\d+) ?(?:명|인) ?(이하|미만)(?=이면|면|인데|이라|이에요|예요|은|도|에서)"
+)
+_NOT_COMPANY = re.compile(r"팀|부서|자녀|아이|아기|가족|(\d+ ?(명|인)|규모) ?이상|(명|인|이하|미만|회사|사업장|가게)[이가은는]? ?아[니닌]")
+_COUNT_WORDS = {"한": 1, "두": 2, "세": 3, "네": 4, "다섯": 5, "여섯": 6, "일곱": 7, "여덟": 8, "아홉": 9, "열": 10}
+_COUNT_WORD = re.compile(rf"(?<![가-힣])({'|'.join(_COUNT_WORDS)}) ?명")
+# 회사의 크기일 수도 있는 적은 직원 수. 크기로 읽지 못했으면 적용 범위 조항을 모델에 남겨 두고 판단하게 한다.
+_FEW_WORKERS = re.compile(rf"(직원|근로자|종업원|사원|알바생?).{{0,12}}(?<!\d)([1-4]|{'|'.join(list(_COUNT_WORDS)[:4])}) ?(명|인)|5 ?인 ?미만")
+# 어떤 규모의 회사에 적용되는지도 함께 묻는 말
+_ASKS_SCOPE = re.compile(
+    rf"(직원|근로자|사람|{_PLACE}).{{0,8}}몇 ?(명|인)|몇 ?(명|인) ?(이상|부터|이하|미만)|(큰|대) ?{_PLACE}|(?<![\d,])(4|5|10|30) ?(명|인) ?(이상|이하|미만)|(직원|근로자|{_PLACE}).{{0,12}}\d+ ?(명|인) ?(이상|이하|미만)|규모|(작은|영세) ?{_PLACE}"
+)
 _ASKS_VERDICT = re.compile(r"위법|불법|위반|괜찮|문제(가|는)? ?(없|있|되|돼|될)|사기|도 (되나|되는|되죠|될까|돼요|됩니까)")
 _ASKS_PENALTY = re.compile(r"처벌|벌금|징역|과태료|벌칙|감옥")
 _PAY_RATE = re.compile(r"(월급|급여|임금|연봉).{0,8}\d+ ?(%|퍼센트|프로)")
 _PENALTY_LAW = re.compile(r"벌칙|과태료")
+
+_SIZE_LIMIT = re.compile(r"(?<![\d,])(\d+) ?(?:명|인) ?(이상|이하|미만)")
+_ANY_SIZE = re.compile(rf"(규모|(직원|근로자|사람) ?수|인원)\S{{0,2}} ?(관계|상관) ?없|모든 {_PLACE}")
+_WHOLE_LAW_LEFT_OUT = re.compile(
+    rf"(근로기준법|이 법|법 전체)(이|은|의|가)? ?(전체가 )?(적용 ?대상이 아니|적용되지 않|적용받지 않)|법이 적용되는 (사업|{_PLACE})\S*만"
+)
 
 # 이 서비스는 법을 어겼는지 판정하지 않고, 형량은 모델이 자주 틀린다. 이런 문장은 보내지 않는다.
 _VERDICT = re.compile(
@@ -384,6 +501,7 @@ _VERDICT = re.compile(
 )
 # 모델이 자료를 이어 스스로 내린 결론은 자주 틀린다.
 _CONCLUSION = re.compile(r"^(따라서|그러므로|그래서|결론적으로|즉|그 결과)[ ,]|므로|때문에|(내용|조건)이 (돼|되|됩)|않게 (돼|되|됩)|수도 있|실제 근로관계")
+_UNDER_THREE_MONTHS = re.compile(r"(?<![\d.])[12] ?개월|(한|두) ?달|(?<!\d)\d ?주|[일이삼]주일|보름|며칠 ?(만|일|다)")
 # 고용노동부의 해석에는 결론까지 적혀 있다. 그 결론을 옮긴 "~므로"와 "따라서"는 모델이 지어낸 말이 아니다.
 _ANSWERED_SO = re.compile(r"^따라서[ ,]+|므로|때문에")
 # 해석에만 있는 기준을 법에 적혀 있다고 말하는 문장
@@ -396,7 +514,7 @@ _ONLY_IF_CITED = ("우선", "자동", "무조건", "해석", "자유")
 # 계약서의 "월급의 90%"와 법의 "최저임금의 90%"는 기준이 다른데 모델이 자주 섞는다.
 _WAGE_RATE = re.compile(r"(?<!최저)(?<!통상)(월급|급여|임금)(을|를|의|은|는|이|가)? ?(약 )?\d+ ?(%|퍼센트)")
 # 휴업수당은 평균임금의 70%가 통상임금보다 많을 때 통상임금으로 줄 수 있다. 모델은 이 조건을 뒤집어 말하기도 한다.
-_REVERSED_LIMIT = re.compile(r"통상임금(이|가) .{0,20}(초과|넘|많|높|크)")
+_REVERSED_LIMIT = re.compile(r"(90 ?%|100분의 90)(에 해당하는 금액)? ?(이하|미만)(으로|로|만|을|를)? ?(지급|줄|주어|받)(할|해도|아도)? ?(수 ?있|돼|되)|통상임금(이|가) .{0,20}(초과|넘|많|높|크)")
 # 수습 3개월은 최저임금을 낮출 수 있는 기간이다. 모델은 수습 자체를 3개월까지만 둘 수 있다고 잘못 말한다.
 _PROBATION_LIMIT = re.compile(r"수습 ?(기간)?[은을이].{0,40}(이내|까지|이하|넘|초과).{0,12}(정해야|정하도록|해야|제한|둘 수 (있|없)|할 수 없)")
 _RIGHT = re.compile(r"(요구|청구|주장|신청)(?=[을를]? ?할 (?:수|권리가) 있)")
@@ -409,6 +527,49 @@ _RIGHT_FROM_POSTING = re.compile(r"(공고|광고).{0,60}((요구|청구|주장)
 _CLAIM_PERIOD = re.compile(r"\d+ ?년 ?(이내|안|내|동안|간|까지)(에|에만|만)? ?청구")
 # (조항, 이렇게 말하려면, 함께 있어야 하는 말). 조건을 빼면 누구에게나 맞는 것처럼 읽혀 틀린다.
 _NEEDS_CONDITION = (
+    # 한 달 개근에는 80퍼센트라는 기준이 없다. 80퍼센트는 1년간 출근했을 때 15일을 주는 조건이다.
+    (
+        (f"{LABOR} 제60조",),
+        re.compile(
+            r"(개근|1 ?개월|한 ?달|매월|매달|해당 ?월|각 ?월|월별|월마다|달마다)((?!1 ?년|일 ?년|15 ?일|\d ?년).){0,30}80 ?(%|퍼센트) ?(이상|를? ?넘)(?!.{0,25}15 ?일)"
+            r"|80 ?(%|퍼센트) ?이상 ?(출근)?[^,.]{0,6}(하고|하며|하면서|이고|및|과|와)[^,.]{0,4}개근"
+            r"|80 ?(%|퍼센트) ?(미만|이하|에 못)((?!15 ?일|개근).){0,30}(않|없|못 ?받|0 ?일)"
+        ),
+        re.compile(r"(?!)"),
+    ),
+    # 쓸 날을 정하지 않은 사람이 근로자일 때의 규정이다. 모델이 "사용자가 정하지 않으면"이라고 바꿔 쓴다.
+    (
+        (f"{LABOR} 제60조제7항", f"{LABOR} 제61조"),
+        re.compile(r"(사용자|회사|사업주)(가|는|에서)((?!근로자|직원|본인).){0,60}(정하|지정하|답하|응하)지 ?않"),
+        re.compile(r"(?!)"),
+    ),
+    # 3개월 미만이면 예고도, 30일분 통상임금도 필요하지 않다.
+    (
+        (f"{LABOR} 제26조",),
+        re.compile(
+            r"(3|세|석) ?(개월|달) ?(미만|이 ?안|이 ?되지)((?!아니|이상|넘|지나).){0,50}(통상 ?임금|수당)(만|을|를)? ?.{0,6}"
+            r"((지급하|주)면 ?(돼|되|된|충분)|(지급해|줘|주어)야|받을 수 있|받아요)"
+        ),
+        re.compile(r"(?!)"),
+    ),
+    # 미리 정해 두는 계약을 금지할 뿐, 실제 손해를 청구할 수 있는지와 이미 맺은 약정의 효력은 정하지 않는다.
+    (
+        (PENALTY_CLAUSE_LAW,),
+        # 교육비를 돌려주기로 한 약정이 금지되는 계약인지는 어느 쪽으로도 말하지 않는다
+        re.compile(rf"({_TRAINING_COST}|교육비).{{0,30}}(대상|해당|적용|포함|금지|위약).{{0,12}}(아니|아닙|않|없|돼|되|됩|해요|합니다|이에요|입니다)|"
+                   r"무효|효력이 ?없|효력을 ?잃|(안 ?내|내지 ?않|물어내지 ?않|갚지 ?않|돌려주지 ?않|배상하지 ?않).{0,3}도 ?(돼|되|됩|된)|청구(할|하실)? ?수 ?없|청구하지 ?못|(의무|책임)(가|는|이|은|도)? ?없"),
+        re.compile(r"(?!)"),
+    ),
+    # 6개월을 세는 기준은 신청한 날이 아니라 휴직을 시작하려는 날이다.
+    ((f"{EQUALITY} 시행령 제10조",), re.compile(r"신청(일|한 날|하는 날)"), re.compile(r"(?!)")),
+    # 자기 사정으로 일하지 않은 시간의 임금을 강제하지 않는다는 조항이다. 쉬는 날의 임금을 안 줘도 된다는 말이 아니다.
+    ((f"{MINIMUM_WAGE} 제6조제6항",), re.compile(r"의무(가|는|도)? ?없|않아도"), re.compile(r"결근|지각|조퇴|자기의? 사정|본인 사정|개인 사정")),
+    # 6개월 미만이면 회사가 허용하지 않아도 될 뿐, 신청이나 사용이 금지되는 것은 아니다.
+    (
+        (f"{EQUALITY} 제19조제1항", f"{EQUALITY} 시행령 제10조"),
+        re.compile(r"(신청|사용)(할|하실) 수 없|쓸 수 없|(신청|사용)하지 못|제외|대상이 아니|6 ?개월 ?이상.{0,30}(만|야|필요)"),
+        re.compile(r"허용(하|해|할)"),
+    ),
     # 투표하는 데 지장이 없으면 회사가 시간을 바꿀 수 있다. 모델이 "업무에 지장"이라고 바꿔 쓰거나 거꾸로 말한다.
     ((f"{LABOR} 제10조",), re.compile(r"(업무|회사|영업|근무|사업)((?!투표|선거|권리|행사|직무).){0,10}지장"), re.compile(r"(?!)")),
     ((f"{LABOR} 제10조",), re.compile(r"(변경|조정|바꿀|바꾸|옮길|옮기)\S* ?수 있"), re.compile(r"지장(이|을|은)? ?(없|주지 않|되지 않)")),
@@ -547,6 +708,23 @@ _SYSTEM = f"""근로계약서에 서명하기 전인 사람의 질문에 쉬운 
 - 금액을 계산하지 않는다."""
 
 
+# (질문이나 답의 말, 계약서에서 같은 항목을 찾는 말). 앞에 있는 것부터 본다.
+_JOB_TYPE = r"정규직|계약직|기간제|고용 ?형태"
+_ASKS_JOB_TYPE = re.compile(r"정규직|계약(이|은|기간이?)? ?(끝|만료|종료)")
+_SAME_TOPIC = (
+    (_JOB_TYPE, r"정규직|계약직|기간제|계약 ?기간|기간의 정함"),
+    (r"수습", r"수습"),
+    (r"식대|식비|밥값", r"식대|식비|중식"),
+    (r"연차", r"연차"),
+    (r"휴일|쉬는 ?날|주말", r"휴일"),
+    (r"어디(에서|서)|근무지|근무 ?장소", r"근무 ?(지|장소)"),
+    (r"몇 ?시|근[로무] ?시간|출근|퇴근", r"근[로무] ?시간|\d{1,2}:\d{2}"),
+    (r"성과급|상여|보너스", r"성과급|상여|보너스"),
+    (r"연봉|월급|급여|시급|임금", r"연봉|월급|시급|임금"),
+)
+_PROBATION_TERMS = re.compile(r"수습.*(돈|급여|월급|임금|연봉|시급|얼마|%|퍼센트|기간|언제|몇 ?(개월|달))")
+
+
 class _Sentence(BaseModel):
     text: str
     refs: list[str]
@@ -619,6 +797,26 @@ def get_laws(titles: list[str]) -> list[Law]:
     return [laws[title] for title in dict.fromkeys(titles) if title in laws]
 
 
+def _read_size(question: str) -> tuple[str | None, str]:
+    """질문에 적은 회사 규모와, 그 말을 뺀 질문. 적지 않았거나 하나로 정할 수 없으면 None."""
+    text = _COUNT_WORD.sub(lambda match: f"{_COUNT_WORDS[match[1]]}명", question)
+    if _NOT_COMPANY.search(text):
+        return None, question
+    sizes = set()
+    for match in _STATED_SIZE.finditer(text):
+        number, limit = next((n, m) for n, m in zip(match.groups()[::2], match.groups()[1::2]) if n)
+        most = int(number) - (limit == "미만")
+        if 1 <= most <= 4:
+            sizes.add(SMALL)
+        elif limit or not most:  # "10명 미만"은 4명 이하일 수도 있다
+            sizes.add(None)
+        else:
+            sizes.add("5~29명" if most < employees_for(LARGEST) else LARGEST)
+    if len(sizes) != 1 or None in sizes:
+        return None, question
+    return sizes.pop(), _STATED_SIZE.sub("", text)
+
+
 def _collect_laws(
     question: str, company_size: str, always: list[Law]
 ) -> tuple[list[Law], list[Law], list[Law], str | None]:
@@ -638,6 +836,12 @@ def _collect_laws(
         left_out += INSURANCE_EXCEPTIONS
     if not re.search(_SHORT_HOURS + r"|개월|일용", question):
         left_out += (SHORT_HOURS_LAW,)
+    # 주제가 정해졌거나 적용 범위를 묻지 않았으면 적용 범위 조항은 답이 아니다.
+    unread = company_size != SMALL and _FEW_WORKERS.search(question)
+    if not unread and (
+        any(not law.title.startswith(SCOPE_ARTICLES) for law in always) or not re.search(r"적용|대상|상시", question)
+    ):
+        left_out += SCOPE_ARTICLES
     laws = [law for law in laws if not law.title.startswith(left_out)]
     must_tell = [law for law in always if law.min_employees > employees]
     if must_tell:
@@ -680,6 +884,47 @@ def _tell_not_applied(laws: list[Law], company_size: str) -> list[str]:
     return lines
 
 
+def _tell_scope(laws: list[Law]) -> list[str]:
+    """어떤 규모의 회사에 적용되는 조항인지 저장된 값으로 알린다."""
+    lines = []
+    for employees in sorted({law.min_employees for law in laws}):
+        names = ", ".join(law.name for law in laws if law.min_employees == employees)
+        who = "회사 규모와 관계없이" if employees <= 1 else f"상시 {employees}명 이상인 회사에"
+        lines.append(f"{who} 적용되는 조항이에요: {names}.")
+    return lines
+
+
+def _worked_hours(text: str) -> set[str]:
+    """문서에 적힌 시각에서 휴게시간을 뺀 시간. 휴게시간이 적혀 있지 않으면 알 수 없다."""
+    hours = set()
+    for line in text.splitlines():
+        spans = [(int(c) + int(d) / 60 - int(a) - int(b) / 60, m.start()) for m in _CLOCK.finditer(line) for a, b, c, d in [m.groups()]]
+        rest_at = line.find("휴게")
+        rest = _HOURS.search(line, rest_at) if rest_at >= 0 else None
+        rests = [length for length, at in spans if 0 <= rest_at < at]
+        off = float(rest[1]) if rest else sum(rests)
+        if off:
+            hours |= {f"{length - off:g}" for length, at in spans if at < rest_at and length > off}
+    return hours
+
+
+def _misstates_scope(text: str, cited: list[Law]) -> bool:
+    """몇 명인 회사에 적용되는지를 저장된 값과 다르게 말했는가."""
+    if _WHOLE_LAW_LEFT_OUT.search(text) and "일부" not in text:
+        return True
+    topics = [law for law in cited if not law.title.startswith(SCOPE_ARTICLES)]
+    if _ANY_SIZE.search(text) and any(law.min_employees > 1 for law in topics):
+        return True
+    for number, limit in _SIZE_LIMIT.findall(text):
+        if topics:
+            least = int(number) + (limit == "이하")
+            if not any(law.min_employees == least or re.search(rf"{number} ?(명|인) ?{limit}", law.text) for law in topics):
+                return True
+        elif cited and re.search(r"만 |않|아니|없", text) and "일부" not in text:
+            return True
+    return False
+
+
 def _numbers(text: str) -> set[str]:
     """글에 나온 숫자. 뜻이 같은 다른 표현도 함께 넣는다."""
     text = text.replace(",", "")
@@ -716,6 +961,9 @@ def _is_supported(
         if _SAID_IN_LAW.search(text):
             return False
         concluded = _ANSWERED_SO.sub("", concluded)
+    # 질문에 두 달 일했다고 적혀 있으면 "3개월 미만이므로"는 지어낸 결론이 아니다.
+    if _UNDER_THREE_MONTHS.search(question) and any(laws[ref].title == f"{LABOR} 제26조" for ref in sentence.refs if ref in laws):
+        concluded = re.sub(r"(3|세|석) ?(개월|달) ?미만((?!이상).){0,8}(므로|때문에)", "", concluded)
     if all(ref in laws and laws[ref].title.startswith(_INSURANCE_NAMES) for ref in sentence.refs):
         concluded = _COVERED_SO.sub("", text)
     if _VERDICT.search(judged) or _CONCLUSION.search(concluded) or any(rule.search(text) for rule in (_ABSENCE, _PROBATION_LIMIT, _REVERSED_LIMIT, _RIGHT_FROM_POSTING, _CONSENT_OVER_LIMIT)):
@@ -732,10 +980,19 @@ def _is_supported(
         return False
     source = " ".join([quoted, *(f"{law.title} {law.text}" for law in cited)])
     in_years = re.sub(r"\(?12 ?개월\)?", "", text) if re.search(r"(?<!\d)1년", source) else text  # 1년을 12개월로 풀어 쓴 말
-    if not _numbers(in_years) <= _numbers(f"{source} {question}"):
+    if not _numbers(in_years) <= _numbers(f"{source} {question}") | (set() if cited else _worked_hours(quoted)):
         return False
-    # 모델이 가끔 한자를 섞는다. "비상(非常)한 경우"처럼 조문에 있는 한자는 괜찮다.
-    if not set(re.findall(r"[\u4e00-\u9fff]", text)) <= set(source):
+    ages = set(_AGE_LIMIT.findall(source))
+    if cited and all(law.title.startswith(_INSURANCE_NAMES) for law in cited):
+        # "18세 이상은 가입한다"를 "18세 미만은 빠질 수 있다"로 옮긴 것은 같은 뜻이다.
+        ages |= {(age, {"이상": "미만", "미만": "이상"}.get(limit, limit)) for age, limit in ages}
+    if not set(_AGE_LIMIT.findall(text)) <= ages or _misstates_scope(text, cited):
+        return False
+    # 문서의 "10:00~20:00"을 "하루 10시간"으로 계산하면 휴게시간을 빠뜨린다. 적힌 시간만 옮긴다.
+    if not cited and not set(_HOURS.findall(text)) <= set(_HOURS.findall(f"{quoted} {question}")) | _worked_hours(quoted):
+        return False
+    # 모델이 가끔 한자나 일본어 글자를 섞는다. "비상(非常)한 경우"처럼 조문에 있는 한자는 괜찮다.
+    if not set(re.findall(r"[ぁ-ゖァ-ヺ\u4e00-\u9fff]", text)) <= set(source):
         return False
     # "당연히 사업장가입자가 된다"는 자동으로 가입된다는 말이다.
     if any(word in text and word not in source and not (word == "자동" and "당연히" in source) for word in _ONLY_IF_CITED):
@@ -754,7 +1011,7 @@ def _is_supported(
         if any(law.title.startswith(titles) for law in cited) and claim.search(text) and not condition.search(text):
             return False
     # 임신 중이면 청구, 산후 1년이 지나지 않았으면 동의다. 임산부를 한데 묶어 한쪽만 말하면 틀린다.
-    if any(law.title == f"{LABOR} 제70조제2항" for law in cited) and not _EXPECTING.search(question + text):
+    if any(law.title == f"{LABOR} 제70조제2항" for law in cited) and not (_EXPECTING.search(question + text) or re.search(_MINOR, question)):
         if ("동의" in text) != ("청구" in text):
             return False
     # 다른 날로 바꿀 수 있다는 것은 공휴일 조항의 예외다. 노동절을 정한 법에는 없다.
@@ -772,6 +1029,9 @@ def _is_supported(
     # 평균임금은 월급과 다른 말이다. 근거로 든 자료에 있을 때만 빼고 본다. 예: 휴업수당은 평균임금의 70% 이상
     rate_text = text.replace("평균임금", "") if "평균임금" in source else text
     if _WAGE_RATE.search(rate_text) and (cited or "최저" in text):
+        return False
+    # 문서에 적힌 말의 뜻을 모델이 풀이한 문장은 근거가 없다.
+    if not cited and re.search(r"(의미|뜻)하(지|는|며|고)|것으로 (보이|보인|판단)", text):
         return False
     # 두 문서가 다를 때 무엇이 적용되는지는 문서만 보고 말할 수 없다.
     if not cited and re.search(r"다르면|다를 (경우|때)|다르더라도|공고와 다른", text):
@@ -838,9 +1098,56 @@ def _missing_insurances(question: str, sentences: list[_Sentence]) -> list[str]:
     return [name for name, words in INSURANCES.items() if not re.search(words, text)]
 
 
+def _add_contract_line(sentences: list[_Sentence], question: str, documents: dict[str, dict[str, str]]) -> None:
+    """공고의 조건만 답했는데 계약서에도 같은 항목이 있으면, 계약서의 줄을 그대로 덧붙인다."""
+    if "공고" in question and "계약서" not in question:
+        return
+    cited = {ref for sentence in sentences for ref in sentence.refs}
+    for asked, written in _SAME_TOPIC:
+        place = next(
+            (n for n, s in enumerate(sentences, 1) if s.refs and all(ref in documents["posting"] for ref in s.refs)
+             and re.search(asked, f"{question} {s.text}")),
+            None,
+        )
+        # 계약이 끝난 뒤나 정규직인지를 물으면 계약 기간이 답이므로, 법령으로만 답했어도 보여 준다
+        if place is None and asked == _JOB_TYPE and _ASKS_JOB_TYPE.search(question):
+            place = len(sentences)
+        lines = {ref: line for ref, line in documents["contract"].items() if re.search(written, line)}
+        if place is None or not lines:
+            continue
+        if not cited & set(lines):
+            ref, line = next(iter(lines.items()))
+            if "[빈칸]" not in mark_empty(line):
+                sentences.insert(place, _Sentence(text=f"계약서에는 이렇게 적혀 있어요: {line}", refs=[ref]))
+        return
+
+
+def _add_posting_line(sentences: list[_Sentence], question: str, documents: dict[str, dict[str, str]]) -> None:
+    """계약서의 조건만 답했는데 공고에도 같은 항목이 있으면, 공고의 줄을 그대로 덧붙인다."""
+    cited = {ref for sentence in sentences for ref in sentence.refs}
+    from_contract = cited & set(documents["contract"])
+    if not from_contract or cited & set(documents["posting"]) or ("계약서" in question and "공고" not in question):
+        return
+    # 법령으로도 답한 질문에는 공고가 필요하지 않다. 수습의 급여와 기간은 최저임금 조항과 함께 답할 때가 많아 예외로 둔다.
+    with_law = cited != from_contract
+    if with_law and not _PROBATION_TERMS.search(question):
+        return
+    for asked, written in _SAME_TOPIC:
+        if with_law and asked != "수습" or not re.search(asked, question):
+            continue
+        if with_law and not any(re.search(written, documents["contract"][ref]) for ref in from_contract):
+            continue
+        for ref, line in documents["posting"].items():
+            if re.search(written, line) and "[빈칸]" not in mark_empty(line):
+                line = re.sub(r"^[-○●▪■•]\s*", "", line)
+                place = max(n for n, sentence in enumerate(sentences, 1) if set(sentence.refs) & from_contract)
+                sentences.insert(place, _Sentence(text=f"공고에는 이렇게 적혀 있어요: {line}", refs=[ref]))
+                return
+
+
 def _name_documents(sentences: list[_Sentence], documents: dict[str, dict[str, str]]) -> None:
     """공고만 본 문장과 계약서만 본 문장이 함께 있으면 어느 문서의 내용인지 앞에 적는다."""
-    names = {"posting": "공고에는 이렇게 적혀 있어요: ", "contract": "계약서에는 이렇게 적혀 있어요: "}
+    names = {"posting": "공고를 보면 ", "contract": "계약서를 보면 "}  # 원문이 아니라 풀어 쓴 문장이다
     only = [next((k for k in names if all(ref in documents[k] for ref in s.refs)), None) for s in sentences]
     if set(names) <= set(only):
         for sentence, kind in zip(sentences, only):
@@ -892,6 +1199,12 @@ def _write_answer(
             as_document("질문", question),
         ]
     )
+    if any(law.title == f"{LABOR} 제70조제2항" for law in laws) and re.search(rf"(?=.*{_MINOR}).*({_NIGHT_OR_HOLIDAY})", question):
+        user += f"\n\n{MINOR_AT_NIGHT}"
+    if any(law.title == f"{EQUALITY} 시행령 제10조" for law in laws):
+        user += f"\n\n{LEAVE_UNDER_SIX_MONTHS}"
+    if _ASKS_SCOPE.search(question) and not any(law.title.startswith(SCOPE_ARTICLES) for law in laws):
+        user += f"\n\n{SCOPE_BY_CODE}"
     if "임산부" in question and not _EXPECTING.search(question):
         user += f"\n\n{SPLIT_EXPECTING}"
     if _FOUR_INSURANCES.search(question):
@@ -948,6 +1261,8 @@ def _write_answer(
             saved, retry = kept, RETRY_INSURANCE.format(", ".join(missing))
         else:
             retry = RETRY if reply.sentences else RETRY_EMPTY
+    _add_contract_line(kept, question, documents)
+    _add_posting_line(kept, question, documents)
     _name_documents(kept, documents)
     refs = list(dict.fromkeys(ref for sentence in kept for ref in sentence.refs))
     quotes = [
@@ -981,11 +1296,24 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
     employees_for(company_size)
     open_store()
     question = hide_personal(question)
-    if company_size == "모름" and _SMALL.search(question):
+    stated, without_size = _read_size(question)
+    notice = None
+    if stated:
+        if company_size not in ("모름", stated):
+            notice = f"질문에 적은 직원 수에 맞춰, 고른 규모({company_size})가 아니라 {stated} 회사로 보고 답했어요."
+        company_size = stated
+    elif company_size == "모름" and _SMALL.search(question):
         company_size = SMALL
-    employees = employees_for(company_size)
+    result = _find_answer(question, _SMALL.sub("", without_size), posting, contract, company_size)
+    if notice and result["answer"]:
+        result["warning"] = " ".join(filter(None, [notice, result["warning"]]))
+    return result
 
-    calculated = calculate(_SMALL.sub("", question), premium=company_size != SMALL)
+
+def _find_answer(question: str, to_calculate: str, posting: str, contract: str, company_size: str) -> dict:
+    """정해진 회사 규모로 답을 찾는다. to_calculate는 직원 수를 뺀 질문이다."""
+    employees = employees_for(company_size)
+    calculated = calculate(to_calculate, premium=company_size != SMALL)
     if calculated:
         answer, titles = calculated
         # 규모를 모르면 "5명 이상이면"이라는 조건을 붙여 답하므로, 그 근거도 함께 보여 준다.
@@ -995,7 +1323,8 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
     for words, titles, fixed in FIXED_ANSWERS:
         if words.search(question):
             laws = get_laws(list(titles))
-            if len(laws) == len(titles):  # 조항이 하나라도 없는 벡터 DB에서는 근거를 다 보여 줄 수 없다
+            # 조항이 하나라도 없는 벡터 DB에서는 근거를 다 보여 줄 수 없다. 회사 규모에 적용되지 않는 조항으로도 답하지 않는다
+            if len(laws) == len(titles) and all(law.min_employees <= employees for law in laws):
                 return _result(fixed, [law.as_source() for law in laws])
 
     always = get_laws([title for words, titles in ALWAYS_READ if re.search(words, question) for title in titles])
@@ -1008,6 +1337,27 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
         # 모델의 문장이 모두 빠지면 정해 둔 답을 앞에 쓴다. 결론 없이 "개근해야 받아요"만 남으면 못 받는다고 읽힌다.
         answer = [_INTERPRETED[law.title] for law in interpreted] + answer
         used = interpreted + used
+    for law in laws:
+        if law.title == f"{EQUALITY} 시행령 제10조" and law in always and law not in used and answer:
+            answer.append(LEAVE_EXCEPTION)  # "허용해야 해요"만 남으면 입사한 지 얼마 안 된 사람에게 틀린 답이 된다
+            used.append(law)
+    for law in laws:
+        # 개근을 잘못 풀어 쓴 문장이 빠지거나 80퍼센트만 말하면, 첫해에 며칠이 생기는지가 답에서 없어진다
+        if law.title == f"{LABOR} 제60조제2항" and _FIRST_YEAR.search(question) and not any("개근" in text for text in answer):
+            answer.insert(0, FIRST_YEAR_LEAVE)
+            used += [law] if law not in used else []
+    fined = re.search(_COMPANY_FINE, question)
+    if any(law.title == PENALTY_CLAUSE_LAW for law in laws) and (fined or re.search(_PAYS_BACK, question)):
+        penalty = next(law for law in laws if law.title == PENALTY_CLAUSE_LAW)
+        if penalty not in used:  # 모델의 문장이 빠지면 조문의 내용을 정해 둔 문장으로 알린다
+            answer.insert(0, PENALTY_CLAUSE_ANSWER)
+            used.insert(0, penalty)
+        if fined:  # 벌금이라는 말이 든 모델의 문장은 벌칙 설명으로 보고 빼므로, 급여를 깎는 한도도 정해 둔 문장으로 알린다
+            pay_cut = [law for law in laws if law.title == PAY_CUT_LAW and law not in used]
+            answer += [PAY_CUT_ANSWER for _ in pay_cut]
+            used += pay_cut
+        else:
+            answer.append(TRAINING_COST_LIMIT if re.search(_TRAINING_COST, question) else ACTUAL_DAMAGE_LIMIT)
     related = [law for law in laws if law in always and law.title not in _INTERPRETED and not _PENALTY_LAW.search(law.heading or "")]
     unseen = [law for law in related if law not in used]
     if unseen and (dropped or not used):
@@ -1025,10 +1375,24 @@ def answer_question(question: str, posting: str, contract: str, company_size: st
             if any(law.title.startswith(f"{name} 제") and law.min_employees == minimum for law in not_applied)
         ]
         used += [law for law in get_laws(reasons) if law not in used]
+    unread = company_size != SMALL and _FEW_WORKERS.search(question) and not _read_size(question)[0]
+    if _ASKS_SCOPE.search(question) or _read_size(question)[0] or unread:
+        # 볼 조항이 정해진 주제면 그 조항을, 아니면 답에 쓴 조항을 알린다.
+        topics = [law for law in (always or used) if law.min_employees <= employees and law in laws]
+        topics = [law for law in topics if not law.title.startswith(SCOPE_ARTICLES) and not _applies_partly(law)
+                  and law.title not in _INTERPRETED and not _PENALTY_LAW.search(law.heading or "")]
+        if unread and not _ASKS_SCOPE.search(question):
+            # 적은 직원 수를 말했는데 회사의 크기인지 알 수 없으면, 작은 회사에는 적용되지 않는 조항임을 알린다
+            topics = [law for law in topics if law.min_employees > 1]
+        used += [law for law in topics if law not in used]
+        if must_tell and company_size != "모름":  # 적용되지 않는다는 말이 답이므로 앞에 둔다
+            answer = told + _tell_scope(topics) + answer[len(told):]
+        else:
+            answer = _tell_scope(topics) + answer
     about_rate = any(law.title == f"{MINIMUM_WAGE_DECREE} 제3조" for law in used)
     if about_rate and any(_PAY_RATE.search(text) for text in (question, *(quote["text"] for quote in quotes))):
         answer.append(RATE_BASIS)
-    if _ASKS_PENALTY.search(question):
+    if _ASKS_PENALTY.search(question) and not fined:
         penalties = [law for law in laws if law in always and _PENALTY_LAW.search(law.heading or "")]
         used += [law for law in penalties if law not in used]
         if answer or penalties:

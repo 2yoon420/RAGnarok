@@ -74,6 +74,14 @@ def test_원문에_없는_근거로_충족이라고_하지_않는다(monkeypatch
     assert data["counts"] == {"안 보임": 1, "보완": 0, "충족": 2}
 
 
+def test_숫자의_일부만_맞는_근거로_충족이라고_하지_않는다(monkeypatch):
+    items = [ITEM | {"resume_quote": quote} for quote in ("1년 동안 일했습니다.", "11년 동안 일했습니다.")]
+    monkeypatch.setattr(ai, "compare_resume", lambda *args: {"items": items})
+    data = compare(resume="카페에서 11년 동안 일했습니다.").json()
+    assert [(item["status"], item["resume_quote"]) for item in data["items"]] == [
+        ("안 보임", None), ("충족", "11년 동안 일했습니다.")]
+
+
 def test_근거_문장이_비어_있으면_충족이나_보완이라고_하지_않는다(monkeypatch):
     unseen = ITEM | {"status": "안 보임", "resume_quote": None, "explanation": "찾지 못했어요."}
     items = [ITEM | {"resume_quote": None}, ITEM | {"status": "보완", "resume_quote": None}, ITEM | {"resume_quote": " "}, unseen]
