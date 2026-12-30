@@ -11,7 +11,9 @@ from rag.scope import (
     LABOR_DECREE,
     MINIMUM_WAGE,
     RETIREMENT,
+    RETIREMENT_DECREE,
     find_scope,
+    is_known_law,
 )
 
 
@@ -64,7 +66,15 @@ from rag.scope import (
         (LABOR_DECREE, "제8조", None, 1),
         (LABOR_DECREE, "제30조", 1, 1),
         (LABOR_DECREE, "제30조", 2, 5),
+        (LABOR_DECREE, "제7조의2", 3, 1),
+        (LABOR_DECREE, "제26조", None, 5),
+        (LABOR_DECREE, "제27조의2", None, 1),
+        (LABOR_DECREE, "제33조", None, 5),
+        (LABOR_DECREE, "제43조", 3, 1),
+        (LABOR_DECREE, "제9조", 1, None),
         (LABOR_DECREE, "제10조", 1, None),
+        (RETIREMENT_DECREE, "제3조", 1, 1),
+        (RETIREMENT_DECREE, "제14조", 1, 1),
         (EQUALITY_DECREE, "제11조", 1, 1),
         (HIRING_DECREE, "제2조", None, 30),
         (HOLIDAY_RULE, "제2조", None, 5),
@@ -73,6 +83,7 @@ from rag.scope import (
         (RETIREMENT, "제23조", 1, 1),
         (RETIREMENT, "제23조의2", 1, None),
         (RETIREMENT, "제25조", 1, None),
+        (RETIREMENT_DECREE, "제16조", 1, None),
         (EQUALITY, "제17조의3", 1, None),
         (EQUALITY_DECREE, "제4조", 1, None),
         ("모르는 법", "제1조", None, None),
@@ -85,3 +96,8 @@ def test_조항의_적용_규모(law, article, paragraph, employees):
 def test_조건이_붙은_조항은_비고에_적는다():
     assert "임산부" in find_scope(LABOR, "제65조", 1).note
     assert "제4호" in find_scope(FIXED_TERM, "제16조").note
+
+
+def test_퇴직급여법_시행령도_조각을_만든다():
+    # 표에 없는 법은 rag/split.py가 조각을 만들지 않는다
+    assert is_known_law(RETIREMENT_DECREE)
