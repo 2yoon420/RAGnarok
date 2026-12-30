@@ -16,14 +16,14 @@ HISTORY = [{"question": "직원 3명인 회사도 연차가 있나요?", "answer
 def model(monkeypatch):
     """받은 글을 users에, rag/ask.py가 받은 질문을 asked에 남긴다. 모델은 reply를 답한다."""
     class Fake:
-        reply = ""
+        reply, missing = "", "무엇을 묻는지"
 
     fake = Fake()
     fake.users, fake.asked = [], []
 
     def ask_json(task, system, user, schema, think=False):
         fake.users.append(user)
-        return schema(question=fake.reply)
+        return schema(missing=fake.missing, question=fake.reply)
 
     def answer_question(question, posting, contract, company_size):
         fake.asked.append((question, posting, contract, company_size))
@@ -64,6 +64,44 @@ def test_믿을_수_없게_고치면_원래_질문을_쓴다(model, reply):
     model.reply = reply
     assert ask("그럼 5명이면요?")["understood"] is None
     assert model.asked[0][0] == "그럼 5명이면요?"
+
+
+def test_앞_대화가_필요_없다고_하면_고친_질문을_쓰지_않는다(model):
+    model.missing, model.reply = " ", "수습 기간에도 퇴직금이 있나요?"
+    assert ask("퇴직금이 있나요?")["understood"] is None
+    assert model.asked[0][0] == "퇴직금이 있나요?"
+
+
+@pytest.mark.parametrize("question, reply", [
+    ("식대는 최저임금에 들어가나요?", "식사 제공은 최저임금에 포함되나요?"),
+    ("휴게시간은 월급에 들어가나요?", "휴식은 월급에 들어가나요?"),
+    ("그럼 상여금도 퇴직금에 들어가요?", "수습 기간의 보너스도 퇴직금에 들어가나요?")])
+def test_원래_낱말을_다른_말로_바꾸면_원래_질문을_쓴다(model, question, reply):
+    model.reply = reply
+    assert ask(question)["understood"] is None
+    assert model.asked[0][0] == question
+
+
+@pytest.mark.parametrize("question, reply", [
+    ("몇 개월이에요?", "수습 기간은 몇 개월이에요?"),
+    ("그럼 그때 월급은요?", "수습 기간의 월급은 얼마인가요?"),
+    ("그 회사는 연차가 있나요?", "직원 3명인 곳은 연차가 있나요?"),
+    ("그런 경우에는 어떻게 하나요?", "계약서를 못 받으면 어떻게 하나요?"),
+    ("그거는 언제 받아요?", "퇴직금은 언제 받아요?"),
+    ("수습기간에는 얼마 받아요?", "수습 기간에는 월급을 얼마 받아요?"),
+    ("회사에서는 언제 줘요?", "회사는 퇴직금을 언제 줘요?")])
+def test_앞_대화를_가리키는_말만_바꾸면_고친_질문을_쓴다(model, question, reply):
+    model.reply = reply
+    assert ask(question)["understood"] == model.asked[0][0] == reply
+
+
+@pytest.mark.parametrize("question, hinted", [
+    ("몇 개월이에요?", True), ("얼마예요?", True), ("그럼 언제까지요?", True), ("왜요?", True),
+    ("식대는 최저임금에 들어가나요?", False), ("언제 퇴직금을 주나요?", False),
+    ("몇 시간 일하면 휴게시간이 있나요?", False)])
+def test_주제가_빠진_짧은_질문은_앞_대화에서_찾으라고_알린다(model, question, hinted):
+    ask(question)
+    assert (chat._NO_TOPIC_HINT in model.users[0]) is hinted
 
 
 def test_개인정보를_가리고_보낸다(model):
@@ -133,7 +171,7 @@ def retry(monkeypatch):
     def ask_json(task, system, user, schema, think=False):
         fake.tracing.append(tracing_is_enabled())
         if schema is chat._Question:
-            return schema(question=fake.rewritten)
+            return schema(missing="무엇을 묻는지", question=fake.rewritten)
         fake.changed.append(user)
         return schema(searchable=fake.searchable, question=fake.reply)
 

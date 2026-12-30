@@ -31,14 +31,25 @@ _GREETING = re.compile(
 
 _SYSTEM = f"""근로계약서에 관한 대화에서 사용자의 마지막 질문을, 앞 대화를 보지 않아도 뜻이 통하는 질문 하나로 고쳐 쓴다. {DOCUMENT_RULE}
 
-- "그럼", "그건", "거기", "얼마나"처럼 앞 대화를 봐야 아는 말을 앞 대화에 나온 말로 바꾼다.
-- 앞에서 말한 조건(직원 수, 일한 기간, 금액 등)은 마지막 질문에 필요할 때만 넣는다. 마지막 질문에서 조건을 바꾸면 바꾼 것을 쓴다.
-- 마지막 질문이 혼자서도 뜻이 통하거나 새로운 이야기면 고치지 않고 그대로 옮긴다.
-- 질문에 답하지 않는다. 대화에 없는 숫자, 조건, 법 이름을 넣지 않는다.
+- missing: 마지막 질문만 읽어서는 알 수 없는 것을 짧게 적는다. "그럼", "그건", "거기"가 가리키는 것이나 빠진 주제다. 마지막 질문이 혼자서도 뜻이 통하거나 새로운 이야기면 비운다. 애매하면 적는다.
+- question: missing에 적은 것만 앞 대화에 나온 말로 채운 질문 한 문장. missing이 비었으면 마지막 질문을 그대로 옮긴다.
+  - 마지막 질문에 있는 나머지 낱말은 뜻이 비슷한 말로도 바꾸지 않는다.
+  - 앞에서 말한 조건(직원 수, 일한 기간, 금액 등)은 마지막 질문에 필요할 때만 넣는다. 마지막 질문에서 조건을 바꾸면 바꾼 것을 쓴다.
+  - 질문에 답하지 않는다. 대화에 없는 숫자, 조건, 법 이름을 넣지 않는다.
 
-question에 고친 질문 한 문장만 적는다.
+예) 앞 질문이 "계약서에 수습 기간이 있나요?"일 때
+- "그럼 그때 월급은요?" → missing "그때가 언제인지", question "수습 기간의 월급은 얼마인가요?"
+- "몇 개월이에요?" → missing "무엇의 기간인지", question "수습 기간은 몇 개월이에요?"
+- "쉬는 시간은 얼마나 되나요?" → missing "", question "쉬는 시간은 얼마나 되나요?" """
 
-예) 앞 질문 "계약서에 수습 기간이 있나요?", 마지막 질문 "그럼 그때 월급은요?" → "수습 기간의 월급은 얼마인가요?" """
+# "몇 개월이에요?"처럼 무엇을 묻는지 빠진 짧은 질문. 모델이 혼자서도 뜻이 통한다고 잘못 볼 수 있어 따로 알려 준다
+_NO_TOPIC = re.compile(r"((그럼|그러면) ?)?(몇|며칠|얼마|언제|왜|어디|어떻게).{0,7}")
+_NO_TOPIC_HINT = "\n\n마지막 질문에는 무엇을 묻는지가 빠져 있다. 앞 대화에서 찾아 missing과 question에 적는다."
+
+# 조사가 붙은 두 글자 이상의 낱말. "그 회사는"처럼 앞 대화를 가리키는 말은 고치면 사라지는 것이 맞으므로 뺀다
+_KEY_WORD = re.compile(
+    r"(?<![가-힣])(?!(?:그|이|저)(?:거|것|게|때|곳|쪽|분|중)|거기|여기|저기|우리)(?<!그 )(?<!이 )(?<!저 )(?<!그런 )(?<!이런 )"
+    r"([가-힣]{2,}?)(?:(?:에서|에게|에|으로|로)?(?:은|는|도)|에서|에게|에|으로|로|이|가|을|를|의|와|과|이랑|랑)요?(?![가-힣])")
 
 # 문서에도 법에도 답이 없는 예측과, 이 서비스가 설명하지 않는 벌칙. 다시 찾으면 관련 없는 조항이 붙는다
 _NO_RETRY = re.compile(
@@ -60,6 +71,7 @@ _TERMS_SYSTEM = f"""근로계약에 관한 질문으로 법령을 찾았지만 �
 
 
 class _Question(BaseModel):
+    missing: str  # 고치기 전에 이유부터 적게 한다. 비었으면 고치지 않는다
     question: str
 
 
@@ -72,6 +84,12 @@ def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:\.\d+)?", text.replace(",", "")))
 
 
+def _loses_word(question: str, rewritten: str) -> bool:
+    """원래 질문의 낱말이 고친 질문에 없는가. 비슷해 보여도 법에서는 뜻이 다를 수 있다(식대와 식사 제공)."""
+    rewritten = rewritten.replace(" ", "")
+    return any(word not in rewritten for word in _KEY_WORD.findall(question))
+
+
 def rewrite_question(question: str, history: list[dict]) -> str:
     """앞 대화가 있어야 뜻이 통하는 질문을 고쳐 쓴다. 믿을 수 없게 고쳤으면 원래 질문을 쓴다."""
     if not history:
@@ -79,7 +97,12 @@ def rewrite_question(question: str, history: list[dict]) -> str:
     talk = "\n".join(f"사용자: {turn['question']}\n챗봇: {turn['answer'] or '근거를 찾지 못했어요.'}" for turn in history)
     talk, question = ask.hide_personal(talk), ask.hide_personal(question)
     user = f"{as_document('앞 대화', talk)}\n\n{as_document('마지막 질문', question)}"
-    rewritten = " ".join(llm.ask_json("LLM", _SYSTEM, user, _Question).question.split())
+    if _NO_TOPIC.fullmatch(question):
+        user += _NO_TOPIC_HINT
+    reply = llm.ask_json("LLM", _SYSTEM, user, _Question)
+    rewritten = " ".join(reply.question.split())
+    if not reply.missing.strip() or _loses_word(question, rewritten):
+        return question
     # 지어낸 숫자가 들어가면 회사 규모나 퇴직금 계산이 틀어진다
     if not rewritten or len(rewritten) > MAX_QUESTION or not _numbers(rewritten) <= _numbers(f"{talk} {question}"):
         return question
