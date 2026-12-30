@@ -61,10 +61,13 @@ _MISFILED = (
 # "임금지급일 : 매월 25일"처럼 지급 방법과 다른 줄에 적힌 지급일
 _PAYDAY = re.compile(r"(?:임금|급여|월급)\s*(?:지급일|날|일)\s*:\s*([^\n]*\d+\s*일[^\n]*|[^\n]*말일[^\n]*)")
 
-# 양식의 빈칸: "(   )", "____", "매주    요일", "   원"
+# 양식의 빈칸: "(   )", "(   )개월", "____", "매주    요일", "   원"
 _BLANK = re.compile(
-    r"[(\[（]\s*[)\]）]|_{2,}|매주\s+요일|매월\s+일(?!요)|(?:(?<=\s)|(?<=:))\s+(?:원|시|분|시간|개월|년|월|일|요일)(?![가-힣\d])"
+    r"(?:[(\[（]\s*[)\]）]|_{2,})(?:\s*(?:원|시|분|시간|개월|년|월|일|요일)(?![가-힣\d]))?|매주\s+요일|매월\s+일(?!요)|(?:(?<=\s)|(?<=:))\s+(?:원|시|분|시간|개월|년|월|일|요일)(?![가-힣\d])"
 )
+
+# 줄 앞의 번호: "12. ", "12) ", "제12조"
+_NUMBERING = re.compile(r"^\s*(?:\d{1,2}\s*[.)](?!\d)|제\s*\d+\s*조)")
 
 
 @dataclass(frozen=True)
@@ -102,10 +105,10 @@ def _is_empty_part(part: str) -> bool:
     """빈칸과 항목 이름만 있는 부분인가. 예: "주휴일 매주    요일" """
     if not _BLANK.search(part):
         return False
-    left = re.sub(r"[^가-힣A-Za-z\d○●✓✔■]", "", _BLANK.sub("", part))
+    left = re.sub(r"[^가-힣A-Za-z\d○●✓✔■]", "", _BLANK.sub("", _NUMBERING.sub("", part)))
     for name in (*_LABELS, *(name.replace(" ", "") for name in CATEGORIES)):
         left = left.replace(name, "")
-    return len(left) < 2
+    return len(left) < 2 and not re.search(r"\d", left)  # "3(   )개월"처럼 숫자가 있으면 적은 것이다
 
 
 def drop_empty(document: str) -> str:
