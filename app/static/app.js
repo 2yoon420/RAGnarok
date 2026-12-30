@@ -69,6 +69,7 @@ function setMode(next) {
   $("mine").placeholder = `${t.doc} 내용을 붙여넣어 주세요`;
   $("mine").value = typed[mode];
   $("size").hidden = mode !== "contract"; // 회사 규모는 법령을 고를 때만 필요하다
+  $("privacy-note").hidden = !onServer(mode); // 서버 없이 볼 때는 문서를 보내지 않는다
   $("resume-note").hidden = mode !== "resume" || !CONFIG.useServer || CONFIG.resumeServer;
   sizeError();
   fieldError("mine");
@@ -301,7 +302,9 @@ function sourceLink(src) {
   return link;
 }
 // ---------- 질문창 ----------
-const canAsk = () => CONFIG.questions && !$("view-result").hidden && !!sessions[mode]?.items.length;
+// 서버는 자소서 질문을 아직 받지 않으므로, 자소서는 예시 결과에서만 질문 버튼을 보여 준다
+const canAsk = () => CONFIG.questions && !$("view-result").hidden && !!sessions[mode]?.items.length
+  && (mode === "contract" || !!sessions[mode].result.example);
 function toggleChat(open) {
   $("qa").hidden = !open;
   $("chat-open").hidden = open || !canAsk();

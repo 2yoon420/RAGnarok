@@ -137,6 +137,7 @@ textarea::placeholder, input::placeholder { color: var(--sub); opacity: 1; }
 .peek p { margin-top: 8px; max-height: 180px; overflow: auto; white-space: pre-line; border: 1px solid var(--line); border-radius: 12px; background: var(--low); padding: 12px 16px; font-size: 13px; line-height: 20px; }
 .form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .form-foot .primary { margin-left: auto; }
+#privacy-note { width: 100%; }
 .form-foot .field-error { width: 100%; margin-top: 0; padding-left: 0; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 legend { float: left; padding: 0; font-size: 15px; }

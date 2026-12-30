@@ -36,7 +36,8 @@ function drawCompare() {
 }
 
 /* ---------- 고르기 ---------- */
-// 카드, 줄, 형광펜을 누르면 그 항목의 설명이 카드나 줄 바로 아래에 펼쳐진다. 다시 누르면 접힌다.
+// 카드나 줄을 누르면 그 항목의 설명이 바로 아래에 펼쳐지고, 다시 누르면 접힌다.
+// 형광펜은 접지 않는다. 누를 때마다 해당 카드를 펼치고 그 자리로 옮긴다.
 const isPicked = (items) => {
   const { picked } = sessions[mode];
   return items.length > 0 && items.length === picked.length && items.every((i) => picked.includes(i));
@@ -47,7 +48,8 @@ const inOrder = (kind, items) => (kind === "resume" ? linkOrder(items)
 const firstOpen = (kind, items) => inOrder(kind, items.filter((i) => TEXT[kind].kinds.includes(i.status) && look(i.status).check)).slice(0, 1);
 function pick(items, fromMark) {
   const s = sessions[mode];
-  s.picked = isPicked(items) ? [] : items;
+  const open = !fromMark && s.picked.includes(items[0]);
+  s.picked = open ? s.picked.filter((i) => !items.includes(i)) : items;
   if (!s.picked.every((i) => i.status === s.kind)) s.kind = null; // 걸러 둔 상태와 다른 형광펜을 누르면 모두 보여 준다
   drawPicked();
   if (fromMark && s.picked.length) showCard();
@@ -82,7 +84,7 @@ function keepPlace(list, draw) {
   node.focus({ preventScroll: true });
   scrollBy({ top: node.getBoundingClientRect().top - before, behavior: "instant" });
 }
-// 형광펜을 눌러 펼친 카드가 화면 밖에 있으면 보이는 곳까지 옮긴다
+// 형광펜에 해당하는 카드가 화면 밖에 있으면 보이는 곳까지 옮긴다
 function showCard() {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   $("cmp-cards").querySelector('[aria-expanded="true"]')?.parentElement.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
