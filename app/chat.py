@@ -78,6 +78,33 @@ _SENTENCE = re.compile(r"(?<!은)(?<!는)(?<!도)(?<!면)(?<!만)(?<!서)(?<!부
 # "계약을 위반하면", "해지할 경우"처럼 덧붙인 조건
 _CONDITION = re.compile(r"([가-힣]{2})(?:하면|할 (?:때|경우)|했을 (?:때|경우)|한 경우|하는 경우|하게 되면)")
 
+# 숫자가 같아도 단위(3개월, 3년), 범위(미만, 이상), 기준 기간(주 15시간, 월 15시간)이 다르면 답이 달라진다
+_QUANTITY = re.compile(
+    r"(\d+(?:\.\d+)?)\s*([억만천]*\s*원|명|인|개월|달|년|주|일|시간|시|분|월|배|세|살|회|번|조|항|%|퍼센트|프로)?"
+    r"(?:\s*(?:이|을|를|인)?\s*(이상|이하|미만|초과|넘))?")
+_SAME_UNIT = {"인": "명", "달": "개월", "퍼센트": "%", "프로": "%", "살": "세", "번": "회", "넘": "초과"}
+_PERIOD = re.compile(
+    r"(시간당|하루|1일|매일|일주일|1주일|1주|매주|(?<![가-힣])주|한 ?달|매달|매월|(?<![가-힣])월|(?<![가-힣])연|1년|매년)"
+    r"(?:에|에는|당)?\s*(\d+(?:\.\d+)?)")
+_SAME_PERIOD = {"1일": "하루", "매일": "하루", "일주일": "주", "1주일": "주", "1주": "주", "매주": "주",
+                "한달": "월", "매달": "월", "매월": "월", "1년": "연", "매년": "연"}
+_COMPARES = re.compile(r"달라|다르|다른|차이|비교")  # "5명이면 뭐가 달라요?"는 앞의 사람 수와 견주는 질문이다
+
+# 법률 용어로 바꿀 때 서로 섞이기 쉬운 돈과 기준. (지켜야 하는 말, 대신 써도 되는 법률 용어). 띄어쓰기를 없앤 글에서 찾는다
+_WAGE = r"(?<!최저)(?<!통상)(?<!평균)임금"
+_PAY_TERMS = (
+    (r"식대|식비|식사비|밥값|점심값", None),
+    (r"(식사|밥)(를|을|도|은|는)?(제공|주|줘|준)|급식|구내식당", None),  # 돈이 아닌 것으로 주는 식사
+    (r"교통비|차비|출퇴근비", None),
+    (r"최저(임금|시급)", None),
+    (r"통상임금", None),
+    (r"평균임금", None),
+    (r"(?<!최저)시급|시간급", _WAGE),
+    (r"연봉", _WAGE),
+    (r"퇴직금|퇴직급여", None),
+    (rf"월급|급여|{_WAGE}", r"보수"),
+)
+
 # 문서에도 법에도 답이 없는 예측과, 이 서비스가 설명하지 않는 벌칙. 다시 찾으면 관련 없는 조항이 붙는다
 _NO_RETRY = re.compile(
     r"합격|불합격|붙을|뽑힐|채용될|전망|(연봉|월급|임금|급여|시급).{0,15}(오를|올라|오르|인상)"
@@ -112,6 +139,50 @@ def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:\.\d+)?", text.replace(",", "")))
 
 
+def _quantities(text: str) -> set[tuple[str, str, str]]:
+    """글에 나온 (숫자, 단위, 범위). "5인 미만"과 "5명 미만"은 같다."""
+    found = _QUANTITY.findall(text.replace(",", ""))
+    return {(number, *(_SAME_UNIT.get(word, word) for word in ("".join(unit.split()), limit))) for number, unit, limit in found}
+
+
+def _periods(text: str) -> set[tuple[str, str]]:
+    """글에 나온 (기준 기간, 숫자). "일주일에 15시간"과 "주 15시간"은 ("주", "15")로 같다."""
+    found = [(word.replace(" ", ""), number) for word, number in _PERIOD.findall(text.replace(",", ""))]
+    return {(_SAME_PERIOD.get(word, word), number) for word, number in found}
+
+
+def _quantity_problem(question: str, changed: str, known: str) -> str | None:
+    """바꾼 질문의 숫자가 뜻하는 것이 달라진 이유. question의 조건은 남아야 하고, 더한 것은 known과 같아야 한다."""
+    asked, used, said = _quantities(question), _quantities(changed), _quantities(known)
+    for number, unit, _ in used:
+        units = {u for n, u, _ in said if n == number}
+        if unit and units and not units & {unit, ""}:  # 단위 없이 적은 숫자에는 단위를 붙여도 된다
+            return f"{number}의 단위를 바꿨다"
+    for number, unit, limit in asked:
+        if not any(n == number and (u == unit or not (u and unit)) and limit in ("", r) for n, u, r in used):
+            return f"마지막 질문의 조건({number}{unit}{' ' if limit else ''}{limit})을 빼거나 바꿨다"
+    people = [{n for n, u, _ in found if u == "명"} for found in (asked, used)]
+    if people[0] and people[0] != people[1] and not _COMPARES.search(question):
+        return "마지막 질문의 사람 수에 앞 대화의 사람 수를 섞었다"
+    old, new = _periods(question), _periods(changed)
+    for period, number in new:
+        periods = {p for p, n in _periods(known) if n == number}
+        if periods and period not in periods:
+            return f"{number}의 기준 기간(주, 월 등)을 바꿨다"
+    money = {n for n, u, _ in asked if u.endswith("원")}
+    for period, number in old - new:
+        # "월 200만원"은 "월급 200만원"처럼 고쳐도 뜻이 같다
+        if number not in money or any(n == number for _, n in new):
+            return f"{number}의 기준 기간({period})을 빼거나 바꿨다"
+    return None
+
+
+def _changes_pay_term(question: str, changed: str) -> bool:
+    old, new = "".join(question.split()), "".join(changed.split())
+    return any(re.search(words, old) and not re.search(f"{words}|{legal}" if legal else words, new)
+               for words, legal in _PAY_TERMS)
+
+
 def _text_problem(text: str, known: str) -> str | None:
     """모델이 쓴 질문을 그대로 보여 주거나 찾는 데 쓸 수 없는 이유. known은 앞 대화와 마지막 질문이다."""
     if not text or len(text) > MAX_QUESTION:
@@ -141,7 +212,7 @@ def _is_guess(question: str, rewritten: str, talk: str) -> bool:
 def _rewrite_problem(question: str, rewritten: str, talk: str, asked: str | None = None) -> str | None:
     """고친 질문을 쓸 수 없는 이유. 문제가 없으면 None. 되물은 말에 답한 것이면 asked는 되묻기 전의 질문이다."""
     known = f"{talk} {question}"
-    problem = _text_problem(rewritten, known)
+    problem = _text_problem(rewritten, known) or _quantity_problem(question, rewritten, known)
     if problem:
         return problem
     # 비슷해 보여도 법에서는 뜻이 다를 수 있다(식대와 식사 제공)
@@ -214,8 +285,11 @@ def to_law_question(question: str) -> str:
     changed = " ".join(reply.question.split())
     if not reply.searchable or changed == question or len(changed) > MAX_QUESTION:
         return ""
-    # 직원 수 같은 숫자가 빠지거나 늘면 다른 회사에 관한 답이 된다
-    return changed if _numbers(changed) == _numbers(question) else ""
+    # 직원 수 같은 숫자가 빠지거나 늘면 다른 회사에 관한 답이 되고, 식대가 식사 제공으로 바뀌면 다른 질문이 된다
+    if (_numbers(changed) != _numbers(question) or _quantity_problem(question, changed, question)
+            or _changes_pay_term(question, changed)):
+        return ""
+    return changed
 
 
 def _try_in_time(started: float, function: Callable, *args):
