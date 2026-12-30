@@ -83,6 +83,13 @@ def test_원문에_없는_인용은_빼고_재확인으로_바꾼다(monkeypatch
     assert data["check_count"] == 1
 
 
+def test_숫자의_일부만_맞는_인용은_빼고_재확인으로_바꾼다(monkeypatch):
+    body = BODY | {"posting": "식대 월 110만 원", "contract": "식대 월 10만 원을 준다."}
+    use(monkeypatch, item(status="일치", posting_quote="10만 원", contract_quote="10만 원을 준다."))
+    result = client.post("/api/compare", json=body).json()["items"][0]
+    assert (result["posting_quote"], result["contract_quote"], result["status"]) == (None, "10만 원을 준다.", "재확인")
+
+
 def test_단정하는_말은_바꾸고_법령_원문은_그대로_둔다(monkeypatch):
     use(monkeypatch, item(title="위법한 계약", explanation="이 계약은 불법이에요.", question="사기 아닌가요?"))
     result = client.post("/api/compare", json=BODY).json()["items"][0]
