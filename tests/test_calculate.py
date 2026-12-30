@@ -181,3 +181,26 @@ def test_시간제_근로자의_월급은_209시간으로_나누지_않는다():
 def test_시간제_근로자가_아닌_말은_그대로_계산한다(words):
     answer = c.calculate(f"{words} 월급 300만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
     assert "43,062원" in answer and c.PART_TIME_NOTE not in answer
+
+
+@pytest.mark.parametrize("who", ["관리자인데", "관리직인데", "경비원인데"])
+def test_가산이_적용되지_않을_수_있는_사람에게_알린다(who):
+    answer, laws = c.calculate(f"{who} 연장근로 수당은 얼마인가요?")
+    assert answer.startswith(c.EXEMPT_NOTE) and laws[0] == "근로기준법 제63조"
+    # 연장근로는 받는지 모르므로 금액을 말하지 않고, 야간근로는 계산한다
+    assert c.calculate(f"{who} 시급 12,000원이고 연장근로 2시간 하면 얼마를 받나요?")[0].endswith(c.EXTRA_FORMULA)
+    assert "원 이상을 받아요" in c.calculate(f"{who} 시급 12,000원이고 야간근로 2시간 하면 얼마를 받나요?")[0]
+    # 상시 4명 이하 회사는 원래 가산이 없고, 퇴직금에는 예외가 없다
+    assert c.EXEMPT_NOTE not in c.calculate(f"{who} 연장근로 수당은 얼마인가요?", premium=False)[0]
+    assert c.calculate(f"{who} 월급 300만원으로 2년 일하면 퇴직금이 얼마인가요?")[1] == c.SEVERANCE_LAWS
+
+
+@pytest.mark.parametrize("premium", [True, False])
+@pytest.mark.parametrize("who", ["임산부인데", "임신 중인데"])
+def test_임산부에게_근로의_제한을_알린다(who, premium):
+    answer, laws = c.calculate(f"{who} 야간근로 수당은 얼마인가요?", premium)
+    assert answer.startswith(c.PREGNANT_NOTE) and laws[0] == "근로기준법 제70조제2항"
+
+
+def test_관리라는_말만으로는_예외로_보지_않는다():
+    assert "36,000원" in c.calculate("시설관리 직원인데 시급 12,000원이고 연장근로 2시간 하면 얼마를 받나요?")[0]
