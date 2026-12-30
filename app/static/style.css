@@ -30,22 +30,42 @@ h2 { font-size: 17px; line-height: 24px; }
 .top { padding-bottom: var(--fade); background: linear-gradient(var(--night) calc(100% - var(--fade)), transparent); color: #fff; }
 .top :focus-visible { outline-color: #fff; }
 .top-in { max-width: 1280px; margin: 0 auto; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.on-narrow .top-in { max-width: 1024px; }
 .brand { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
 .brand img { display: block; width: 44px; height: 44px; margin-left: -8px; } /* 아이콘 안쪽 여백만큼 당겨 본문과 줄을 맞춘다 */
 .logo { display: block; font: 700 20px/26px var(--serif); }
 .now { font-size: 16px; line-height: 24px; } /* 결과 화면 오른쪽 위: 지금 보는 비교의 이름 */
-/* 시작 화면: 높은 머리말, 가운데 큰 로고 */
-.on-start { --fade: 40px; }
-.on-start .top-in { justify-content: center; padding: 10px 24px 6px; }
-.on-start .brand { gap: 4px; }
-.on-start .brand img { width: 76px; height: 76px; }
-.on-start .logo { font-size: 38px; line-height: 52px; }
-.on-start .narrow { padding-top: 16px; justify-content: flex-start; }
+/* 첫 화면과 문서 입력 화면: 녹색이 밝은 바탕으로 살짝 번진다. 로고 자리는 모든 화면에서 같다 */
+.on-home, .on-input { --fade: 22px; }
+.on-input .top { position: relative; z-index: 1; padding: 0; background: none; } /* 녹색은 아래 #view-input .intro가 로고 뒤까지 한 번에 칠한다 */
+#choose-again { padding: 8px 0; color: var(--moon); font-weight: 600; }
+#choose-again:hover { text-decoration: underline; }
+#help-open { padding: 6px 14px; border: 1px solid #f6df9a80; border-radius: 99px; color: var(--moon); font-weight: 600; }
+#help-open:hover { background: #1b5e3f; }
+.brand { margin-right: auto; } /* 나머지는 오른쪽에 모은다 */
 
-/* 커튼: 비교를 시작하면 녹색이 화면 끝까지 내려와 밤 바탕이 된다 */
-.curtain { position: fixed; inset: 0 0 auto; z-index: -1; height: calc(100% + 160px); background: linear-gradient(var(--night) calc(100% - 160px), transparent); transform: translateY(-100%); transition: transform .5s cubic-bezier(.4, 0, .2, 1); pointer-events: none; }
-.on-night .curtain { transform: none; transition: transform .9s cubic-bezier(.6, 0, .3, 1); }
+/* 사용법 창 */
+.help { width: min(480px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 24px 28px 28px; border: 0; border-radius: 20px; background: var(--paper); color: var(--text); box-shadow: 0 24px 60px #03180e80; }
+.help[open] { animation: rise .2s cubic-bezier(.2, 0, 0, 1); }
+.help::backdrop { background: #03180e99; }
+.help header { display: flex; align-items: center; justify-content: space-between; margin-right: -8px; }
+.help h2 { font-size: 24px; line-height: 34px; color: var(--night); } .help h2:focus { outline: 0; }
+.help ol { list-style: none; counter-reset: step; margin: 16px 0 24px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.help li { position: relative; counter-increment: step; padding: 12px 14px 12px 54px; border-radius: 14px; }
+.help li::before { content: counter(step); position: absolute; left: 14px; top: 11px; width: 28px; height: 28px; border-radius: 50%; background: var(--night); color: var(--moon); text-align: center; font: 700 15px/28px var(--serif); }
+.help li[aria-current] { background: #f8ecc4; }
+.help li[aria-current] h3::after { content: "지금 단계"; margin-left: 8px; padding: 2px 8px; border-radius: 99px; background: var(--night); color: var(--moon); font: 600 12px/16px "Pretendard", sans-serif; vertical-align: 2px; }
+.help h3 { font-size: 17px; line-height: 26px; color: var(--night); }
+.help p { margin-top: 2px; font-size: 15px; line-height: 24px; }
+.help .tip { color: var(--sub); font-size: 14px; line-height: 22px; }
+.help .primary { width: 100%; padding: 12px; border-radius: 99px; font-size: 15px; line-height: 22px; }
+
+/* 커튼: 비교를 시작하면 녹색이 배너 아래 끝(--edge, app.js가 잰다)에서 화면 끝까지 내려오고, 돌아가면 거기까지 올라간다. 움직이는 동안은 배너의 녹색을 대신한다 */
+.curtain { position: fixed; inset: 0 0 auto; z-index: -1; height: calc(100% + 22px); background: linear-gradient(var(--night) calc(100% - 22px), transparent); transform: translateY(calc(var(--edge, 0px) - 100%)); visibility: hidden; pointer-events: none; }
+.curtain-moving .curtain { visibility: visible; transition: transform .5s cubic-bezier(.4, 0, .2, 1); }
+.on-night .curtain { visibility: visible; transform: none; }
+.on-night.curtain-moving .curtain { transition: transform .9s cubic-bezier(.6, 0, .3, 1); }
+.on-home.curtain-moving .top { background: none; }
+.on-input.curtain-moving #view-input .intro::before { visibility: hidden; }
 .on-night { background: var(--night); }
 .on-night.curtain-moving { animation: before-curtain .9s step-end; }
 .curtain-moving main { animation: appear .45s .35s both; }
@@ -88,23 +108,41 @@ main { width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 
 .summary h1 { font-size: 36px; line-height: 48px; margin-top: 4px; }
 .block { display: flex; flex-direction: column; gap: 8px; }
 
-/* 시작 */
-.intro { text-align: center; }
-.intro h1 { font-size: 32px; line-height: 42px; }
-.intro p { color: var(--sub); margin-top: 4px; }
-#form { padding: 24px; }
-.docs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+/* 비교할 문서 선택 */
+#view-home { color: var(--night); justify-content: flex-start; padding-top: clamp(40px, 8vh, 96px); gap: 36px; }
+#view-home .intro { text-align: center; }
+.intro h1 { font-size: clamp(28px, 3.5vw, 42px); line-height: 1.4; letter-spacing: -.04em; }
+.intro p { color: var(--sub); margin-top: 10px; font-size: 16px; line-height: 1.55; }
+.choices, .docs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.choice { display: flex; flex-direction: column; padding: 32px 7%; border-radius: 20px; background: var(--paper); border: 1px solid var(--high); font-size: 16px; line-height: 1.5; transition: transform .18s, box-shadow .18s; }
+.choice[data-mode="contract"] { background: var(--night); color: var(--paper); border-color: var(--night); }
+.choice:is(:hover, :focus-visible) { transform: translateY(-4px); box-shadow: 0 12px 30px #0b422916; }
+.choice img { width: 100%; height: clamp(145px, 21vh, 202px); margin-bottom: 22px; }
+.choice strong { font: 700 28px/1.4 var(--serif); margin-bottom: 6px; }
+.choice strong + span { opacity: .88; margin-bottom: 28px; }
+.choice-action { display: flex; align-items: center; justify-content: space-between; width: 100%; border-top: 1px solid #87998959; margin-top: auto; padding-top: 18px; font-weight: 600; }
+.choice-action span { font-size: 22px; }
+.choice[data-mode="contract"] .choice-action { color: var(--moon); }
+
+/* 문서 입력 */
+#view-input { max-width: 1280px; justify-content: flex-start; padding-top: 0; gap: 0; }
+#view-input .intro { position: relative; isolation: isolate; color: var(--paper); padding: 24px 0 80px; }
+/* 로고 줄(64px)부터 제목까지 하나로 이어진 녹색 배너와 그 위의 밤 풍경 */
+#view-input .intro::before, #view-input .intro::after { content: ""; position: absolute; inset: -64px 0 0; z-index: -1; }
+#view-input .intro::before { border-image: linear-gradient(var(--night) calc(100% - var(--fade)), transparent) fill 0 / 0 / 0 100vmax; }
+#view-input .intro::after { background: url("evening.svg") no-repeat right bottom / min(42%, 440px) auto; -webkit-mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); }
+#view-input .intro h1 { font-size: clamp(26px, 3.3vw, 36px); }
+#intro-title span { color: var(--moon); }
+#view-input .intro p { color: #d4e5da; }
+#form { position: relative; margin-top: -40px; }
 .doc { display: flex; flex-direction: column; min-width: 0; }
-.tabs { display: flex; margin-bottom: -1px; position: relative; z-index: 1; }
-.tabs button { flex: 1; padding: 8px 16px; border: 1px solid var(--line); border-radius: 14px 14px 0 0; background: var(--mid); color: var(--sub); font-size: 13px; line-height: 18px; font-weight: 600; text-align: center; }
-.tabs button + button { margin-left: -1px; }
-.tabs button:hover { color: var(--text); }
-.tabs [aria-pressed="true"] { background: var(--card); color: var(--text); border-bottom-color: var(--card); }
-.sheet { flex: 1; min-height: 318px; display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); }
-.sheet.tabbed { min-height: 283px; border-radius: 0 0 20px 20px; }
+.sheet { flex: 1; min-height: 300px; display: flex; flex-direction: column; gap: 12px; padding: 20px 22px 14px; border: 1px solid var(--high); border-radius: 16px; background: var(--paper); box-shadow: 0 6px 16px #0b422908; }
+.char-count { text-align: right; color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+.char-count.over-limit { color: var(--bad); font-weight: 700; }
 .sheet:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .sheet.wrong { border-color: #ba1a1a; box-shadow: 0 0 0 1px #ba1a1a; }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--high); padding-bottom: 12px; color: var(--night); }
+.sheet-head .text-btn { text-decoration: underline; text-underline-offset: 3px; }
 .sheet-title { font-size: 18px; line-height: 26px; }
 textarea { flex: 1; width: 100%; min-height: 200px; border: 0; padding: 0; background: none; outline: 0; resize: vertical; }
 textarea::placeholder, input::placeholder { color: var(--sub); opacity: 1; }
@@ -135,9 +173,8 @@ textarea::placeholder, input::placeholder { color: var(--sub); opacity: 1; }
 .peek { margin-top: 12px; }
 #posting-note { margin-top: 8px; }
 .peek p { margin-top: 8px; max-height: 180px; overflow: auto; white-space: pre-line; border: 1px solid var(--line); border-radius: 12px; background: var(--low); padding: 12px 16px; font-size: 13px; line-height: 20px; }
-.form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-.form-foot .primary { margin-left: auto; }
-#privacy-note { width: 100%; }
+.form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 22px 0 16px; }
+.form-foot .primary { display: flex; justify-content: space-between; gap: 24px; margin-left: auto; padding: 14px 26px; border-radius: 99px; font-size: 16px; line-height: 22px; }
 .form-foot .field-error { width: 100%; margin-top: 0; padding-left: 0; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 legend { float: left; padding: 0; font-size: 15px; }
@@ -221,18 +258,22 @@ legend { float: left; padding: 0; font-size: 15px; }
 
 @media (max-width: 800px) {
   .top-in { padding: 10px 16px; }
-  .on-start { --fade: 32px; }
-  .on-start .top-in { padding: 12px 16px 8px; }
-  .on-start .brand img { width: 56px; height: 56px; }
-  .on-start .logo { font-size: 30px; line-height: 42px; }
   .narrow, .wide { padding: 24px 16px 32px; }
-  .intro h1 { font-size: 21px; line-height: 32px; }
+  #view-home { padding-top: 30px; gap: 24px; }
+  .intro h1, #view-input .intro h1 { font-size: 24px; text-wrap: balance; }
+  .intro p { font-size: 14px; }
+  #view-input .intro { padding: 14px 0 60px; }
+  #view-input .intro::after { display: none; }
+  .choice { padding: 20px; font-size: 14px; }
+  .choice strong { font-size: 22px; }
   .summary h1, .fail h1 { font-size: 26px; line-height: 36px; }
-  #form { padding: 16px; }
   .docs, .pair { grid-template-columns: minmax(0, 1fr); }
   .pair { gap: 16px; }
   textarea, .search input, #question { font-size: 16px; }
-  .sheet, .sheet.tabbed { min-height: 240px; } textarea { min-height: 150px; }
+  .sheet { min-height: 200px; padding: 14px 16px; } textarea { min-height: 96px; }
+  .seg { display: grid; grid-template-columns: repeat(2, 1fr); width: 100%; }
+  .seg span { text-align: center; padding: 10px 6px; font-size: 14px; }
+  #size { width: 100%; }
   .form-foot .primary { width: 100%; padding: 12px; }
   .paper { padding: 24px 20px 20px; } .paper-text { max-height: 280px; }
   .ghost { padding: 0 16px; }
@@ -240,6 +281,12 @@ legend { float: left; padding: 0; font-size: 15px; }
   .chat-open { right: 16px; bottom: 16px; gap: 10px; height: 56px; padding: 0 20px; font-size: 17px; }
   .chat-open .icon { width: 24px; height: 24px; }
   .chat { left: 0; right: 0; bottom: 0; width: auto; height: min(600px, 85dvh); border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
+}
+@media (max-width: 600px) {
+  .choices { grid-template-columns: 1fr; gap: 14px; }
+  .choice img { height: 96px; margin-bottom: 8px; }
+  .choice strong + span { margin-bottom: 12px; }
+  .choice-action { padding-top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important; }

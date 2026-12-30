@@ -3,7 +3,7 @@ let mode = "contract";
 const typed = { contract: "", resume: "" };  // 종류별로 넣은 문서. 이 창이 열려 있는 동안만 둔다
 let sessions = {};                           // 종류별 마지막 결과
 let job = null;                              // 진행 중인 비교 { controller, kind, body, startedAt }
-let pasting = !CONFIG.postingSearch;
+let pasting = true;
 let company = null, picked = null, peekOpen = false;
 let copied = "";                            // 고른 공고에서 붙여넣기 칸으로 옮겨 둔 글
 
@@ -33,41 +33,56 @@ function icon(name, extra = "") {
 const look = (status) => STATUS[status] || { label: status, tone: "plain", check: true };
 
 // ---------- 화면 이동 ----------
-// 비교를 시작하면 머리말의 녹색이 커튼처럼 내려와 바탕을 채우고, 시작 화면으로 돌아가면 다시 올라간다(style.css의 .curtain)
+// 비교를 시작하면 배너의 녹색이 아래 끝에서부터 커튼처럼 내려와 바탕을 채우고, 돌아가면 배너 자리까지 올라간다(style.css의 .curtain)
 const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CURTAIN_MS = CALM ? 0 : 900;
 const LEAVE_MS = CALM ? 0 : 250; // 비교 중 화면이 옅어지는 시간(style.css의 .leaving)
 let curtainTimer = 0;
-function setNight(night) {
+// 지금 화면에서 녹색이 끝나는 높이. 문서 입력 화면은 배너, 첫 화면은 로고 줄의 아래 끝
+function greenEdge() {
+  const green = document.querySelector($("view-input").hidden ? ".top" : "#view-input .intro");
+  return green.getBoundingClientRect().bottom + scrollY;
+}
+function setNight(night, edge) {
   const { classList } = document.body;
   if (classList.contains("on-night") === night) return;
+  const curtain = document.querySelector(".curtain");
+  curtain.style.setProperty("--edge", `${edge}px`);
+  curtain.getBoundingClientRect(); // 시작 자리를 먼저 잡아야 거기서부터 움직인다
   classList.toggle("on-night", night);
   classList.add("curtain-moving");
   clearTimeout(curtainTimer);
   curtainTimer = setTimeout(() => classList.remove("curtain-moving"), CURTAIN_MS);
 }
 function show(view, push = true) {
-  for (const v of ["input", "loading", "fail", "result"]) $(`view-${v}`).hidden = v !== view;
-  document.body.classList.toggle("on-narrow", view === "input" || view === "fail");
-  document.body.classList.toggle("on-start", view === "input"); // 시작 화면만 머리말이 높다
-  setNight(view !== "input");
+  const night = view !== "home" && view !== "input";
+  const from = greenEdge(); // 화면을 바꾸기 전의 자리
+  for (const v of ["home", "input", "loading", "fail", "result"]) $(`view-${v}`).hidden = v !== view;
+  document.body.classList.toggle("on-narrow", ["home", "input", "fail"].includes(view));
+  document.body.classList.toggle("on-home", view === "home");
+  document.body.classList.toggle("on-input", view === "input");
+  $("choose-again").hidden = view !== "input";
   $("now").hidden = view !== "result";
+  setNight(night, night ? from : greenEdge());
   document.body.classList.toggle("has-chat", canAsk());
   toggleChat(false);
+  $("help").close();
   if (push) history.pushState({ view, mode }, "");
   else history.replaceState({ view, mode }, "");
   scrollTo(0, 0);
+  if (view === "home" || view === "input") $(`view-${view}`).querySelector("h1").focus({ preventScroll: true });
 }
 function setMode(next) {
   mode = next;
   const t = TEXT[mode];
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
-  $("intro-title").textContent = t.title;
+  $("compare-label").textContent = mode === "contract" ? "계약서 비교하기" : "자소서 비교하기";
+  $("intro-title").replaceChildren(el("span", "", t.when), " ", t.title);
   $("intro-text").textContent = t.intro;
   $("now").textContent = t.now;
   $("mine-label").textContent = t.doc;
   $("mine").placeholder = `${t.doc} 내용을 붙여넣어 주세요`;
   $("mine").value = typed[mode];
+  updateCounts();
   $("size").hidden = mode !== "contract"; // 회사 규모는 법령을 고를 때만 필요하다
   $("privacy-note").hidden = !onServer(mode); // 서버 없이 볼 때는 문서를 보내지 않는다
   $("resume-note").hidden = mode !== "resume" || !CONFIG.useServer || CONFIG.resumeServer;
@@ -80,10 +95,19 @@ addEventListener("popstate", (e) => {
   stopJob();
   setMode(e.state.mode);
   if (e.state.view === "result" && sessions[mode]) { drawResult(); show("result", false); }
-  else show("input", false);
+  else show(e.state.view === "home" ? "home" : "input", false);
 });
 function goInput() { stopJob(); setMode(mode); show("input"); }
-$("home").addEventListener("click", (e) => { e.preventDefault(); goInput(); });
+function goHome() {
+  stopJob();
+  if ($("view-home").hidden) show("home");
+}
+$("home").addEventListener("click", (e) => { e.preventDefault(); goHome(); });
+$("choose-again").addEventListener("click", goHome);
+document.querySelectorAll(".choice").forEach((b) => b.addEventListener("click", () => {
+  setMode(b.dataset.mode);
+  show("input");
+}));
 $("edit").addEventListener("click", goInput);
 $("fail-edit").addEventListener("click", goInput);
 $("restart").addEventListener("click", () => {
@@ -91,11 +115,23 @@ $("restart").addEventListener("click", () => {
   typed.contract = typed.resume = "";
   $("posting").value = $("company").value = "";
   company = picked = null;
+  pasting = true;
+  copied = "";
+  $("mine").value = "";
   sessions = {};
   drawPicker();
-  goInput();
+  goHome();
 });
-document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+// ---------- 사용법 ----------
+const help = $("help");
+$("help-open").addEventListener("click", () => {
+  const step = !$("view-home").hidden ? 0 : !$("view-result").hidden ? 2 : 1;
+  help.querySelectorAll("li").forEach((li, i) => (i === step ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current")));
+  help.showModal();
+});
+for (const id of ["help-close", "help-done"]) $(id).addEventListener("click", () => help.close());
+help.addEventListener("click", (e) => { if (e.target === help) help.close(); }); // 창 바깥을 눌러도 닫힌다
 
 // ---------- 시작 화면 ----------
 function fieldError(name, message) {
@@ -116,8 +152,27 @@ function sizeError(message) {
 }
 document.querySelectorAll("input[name=size]").forEach((r) => r.addEventListener("change", () => sizeError()));
 const postingText = () => (pasting ? $("posting").value : picked?.text || "");
-$("mine").addEventListener("input", () => { typed[mode] = $("mine").value; fieldError("mine"); });
-$("posting").addEventListener("input", () => fieldError("posting"));
+function updateCounts() {
+  for (const id of ["mine", "posting"]) {
+    const length = $(id).value.length;
+    const count = $(`${id}-count`);
+    count.textContent = `${length.toLocaleString()} / ${CONFIG.maxChars.toLocaleString()}자`;
+    count.classList.toggle("over-limit", length > CONFIG.maxChars);
+  }
+  $("mine-example").hidden = !!$("mine").value;
+}
+$("mine").addEventListener("input", () => { typed[mode] = $("mine").value; fieldError("mine"); updateCounts(); });
+$("posting").addEventListener("input", () => { fieldError("posting"); updateCounts(); });
+$("mine-example").addEventListener("click", () => {
+  if (!$("mine").value) {
+    $("mine").value = typed[mode] = SAMPLE[mode].document;
+    fieldError("mine");
+    updateCounts();
+  }
+  $("mine").focus();
+  $("mine").setSelectionRange(0, 0); // 글의 끝이 아니라 첫 줄부터 보여 준다
+  $("mine").scrollTop = 0;
+});
 
 $("posting-switch").addEventListener("click", () => {
   // 고른 공고를 이어서 고칠 수 있게 옮긴다. 직접 쓴 글은 덮어쓰지 않는다
@@ -132,9 +187,11 @@ $("company-clear").addEventListener("click", () => { $("company").value = ""; co
 
 function drawPicker() {
   $("posting").hidden = !pasting;
+  $("posting-count").hidden = !pasting;
+  updateCounts();
   $("posting-search").hidden = pasting;
   $("posting-switch").hidden = !CONFIG.postingSearch;
-  $("posting-switch").textContent = pasting ? "기업에서 고르기" : "직접 붙여넣기";
+  $("posting-switch").textContent = pasting ? "예시 공고 고르기" : "직접 붙여넣기";
   if (pasting) return;
   const word = $("company").value.trim().toLowerCase();
   $("company-clear").hidden = !$("company").value;
@@ -175,8 +232,8 @@ $("form").addEventListener("submit", (e) => {
   const size = document.querySelector("input[name=size]:checked")?.value;
   const okSize = mode !== "contract" || !!size;
   sizeError(okSize ? "" : "회사 규모를 골라 주세요. 규모에 따라 적용되는 법령이 달라요.");
-  if (!okMine) return $("mine").focus();
   if (!okPosting) return $(pasting ? "posting" : "company").focus();
+  if (!okMine) return $("mine").focus();
   if (!okSize) return document.querySelector("input[name=size]").focus();
   start(mode, mode === "contract" ? { posting, contract: mine, company_size: size } : { posting, resume: mine });
 });
@@ -192,7 +249,7 @@ async function start(kind, body, push = true) {
   $("loading-title").textContent = t.loading;
   $("loading-list").textContent = t.finding;
   $("loading-text").textContent = "길어도 1분 안에 결과를 알려 드려요.";
-  $("loading-docs").replaceChildren(paper(t.doc, t.docNote, mineOf(kind, body)), paper("채용공고", t.postingNote, body.posting));
+  $("loading-docs").replaceChildren(paper("채용공고", t.postingNote, body.posting), paper(t.doc, t.docNote, mineOf(kind, body)));
   show("loading", push);
   $("loading-title").focus({ preventScroll: true });
   tick();
@@ -393,7 +450,7 @@ const PREVIEW = {
   picked: () => { fillSample("contract"); peekOpen = true; drawPicker(); },
   paste: () => { fillSample("contract"); pasting = true; $("posting").value = ""; drawPicker(); },
   "input-error": () => { typed.contract = SAMPLE.contract.document.repeat(80); setMode("contract"); $("form").requestSubmit(); },
-  "no-company": () => { $("company").value = "없는회사"; drawPicker(); },
+  "no-company": () => { pasting = false; $("company").value = "없는회사"; drawPicker(); },
   loading: () => { demo.compare = "hang"; start("contract", sampleBody("contract"), false); },
   "loading-slow": () => { demo.compare = "hang"; start("contract", sampleBody("contract"), false); job.startedAt -= 24000; tick(); },
   "fail-server": () => previewFail("compare_failed"),
@@ -418,5 +475,6 @@ function openItem(n) { pick([sessions.contract.items[n]]); }
 addEventListener("hashchange", () => location.reload());
 drawPicker();
 setMode(mode);
-show("input", false);
-if (!CONFIG.useServer) PREVIEW[location.hash.slice(1)]?.();
+const preview = !CONFIG.useServer && PREVIEW[location.hash.slice(1)];
+show(preview ? "input" : "home", false);
+if (preview) preview();
