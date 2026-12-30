@@ -15,6 +15,9 @@ EXTRA_WORK = (
     rf"^(?=.*(수당|받|임금|돈|면 얼마|몇 배))(?=.*({PAY_QUESTION}))"
     r".*(야근|잔업|(연장|야간|초과|추가|(?<!주)휴일|주말)\s*(근[로무]|에.*(일하|일한|일했|근무)|수당))"
 )
+# "경비 처리"처럼 비용을 뜻하는 경비는 보지 않는다.
+EXEMPT = r"경비원|아파트 ?경비|경비 ?(일(?!부)|업무|근무|직|야간|연장|휴일|인데|예요|이에요|입니다|(를|을)? ?서[는고면])|경비로 ?(일(?!부)|근무|취직|취업|고용)|감시|단속적|관리자|관리직|관리 ?감독|관리ㆍ감독"
+PREGNANT = r"임산부|임신|산모|산후|출산"
 WEEKLY_REST = rf"주휴.*(수당|돈|받).*({PAY_QUESTION})|({PAY_QUESTION}).*주휴\s*수당"
 # 계산법 말고 다른 것도 묻는 질문은 모델이 문서를 읽고 답한다.
 OTHER_TOPICS = (
@@ -36,6 +39,8 @@ EXTRA_LAWS = (
     "근로기준법 제11조제1항",
 )
 PART_TIME_LAWS = ("기간제법 제6조제3항", "기간제법 제6조제1항")
+EXEMPT_LAWS = ("근로기준법 제63조", "근로기준법 시행령 제34조")
+PREGNANT_LAWS = ("근로기준법 제70조제2항", "근로기준법 제74조제5항", "근로기준법 제71조")
 PLAIN_LAWS = ("근로기준법 제11조제2항", "근로기준법 제43조제1항")
 REST_LAWS = (
     "근로기준법 제55조제1항",
@@ -66,6 +71,13 @@ EXTRA_FORMULA = f"""{FIVE_OR_MORE}
 PART_TIME_NOTE = """단시간 근로자(같은 일을 하는 직원보다 한 주에 짧게 일하기로 한 사람)는 계약으로 정한 시간을 넘겨 일하면, 하루 8시간이 안 돼도 통상임금의 50% 이상을 더 받아요."""
 # 원래 일하기로 한 주말은 휴일이 아니다.
 WEEKEND_NOTE = "주말이라고 모두 휴일근로는 아니에요. 원래 일하기로 한 날이면 평소 근무이고, 쉬기로 정한 휴일에 일했을 때 휴일근로예요."
+# 제63조는 근로시간, 휴게, 휴일 규정만 뺀다. 야간근로 가산은 빠지지 않는다.
+EXEMPT_NOTE = """관리ㆍ감독 업무를 하거나, 회사가 고용노동부장관의 승인을 받은 감시ㆍ단속 업무(경비 등)를 하면 연장ㆍ휴일근로의 가산 임금이 적용되지 않을 수 있어요.
+직책 이름이 아니라 실제로 하는 일과 승인 여부에 따라 달라요.
+이때도 야간근로의 가산 임금은 받아요."""
+PREGNANT_NOTE = """임신 중인 근로자에게는 회사가 시간외근로를 시킬 수 없어요.
+야간ㆍ휴일근로는 임신 중이면 본인의 명시적인 청구와 고용노동부장관의 인가가, 산후 1년이 지나지 않았으면 본인의 동의와 고용노동부장관의 인가가 있어야 해요.
+이미 일했다면 수당은 아래와 같아요."""
 _OVER = r"연장|야근|잔업|초과|추가"
 
 REST_FORMULA = """주휴수당은 1주에 하루 주는 유급휴일의 임금이고, 시급 × 1일 소정근로시간으로 계산해요.
@@ -265,12 +277,20 @@ def calculate(question: str, premium: bool = True) -> tuple[str, tuple[str, ...]
     if re.search(SEVERANCE, question):
         return severance(question) or SEVERANCE_FORMULA, SEVERANCE_LAWS
     if re.search(EXTRA_WORK, question):
-        answer = extra_work(question, premium)
+        exempt = premium and re.search(EXEMPT, question)
+        # 연장ㆍ휴일 가산을 받는지 모르는 사람에게는 금액을 말하지 않는다. 야간 가산은 그대로 받는다.
+        only_night = "야간" in question and not re.search(rf"{_OVER}|(?<!주)휴일|주말", question)
+        answer = extra_work(question, premium) if not exempt or only_night else None
         if not answer:
             answer = EXTRA_FORMULA if premium else PLAIN_FORMULA
             if premium and "주말" in question:
                 answer = f"{WEEKEND_NOTE}\n{answer}"
+        laws = EXTRA_LAWS if premium else PLAIN_LAWS
         if premium and re.search(PART_TIME, question) and re.search(_OVER, question):
-            return f"{PART_TIME_NOTE}\n{answer}", PART_TIME_LAWS + EXTRA_LAWS
-        return answer, EXTRA_LAWS if premium else PLAIN_LAWS
+            answer, laws = f"{PART_TIME_NOTE}\n{answer}", PART_TIME_LAWS + laws
+        if exempt:
+            answer, laws = f"{EXEMPT_NOTE}\n{answer}", EXEMPT_LAWS + laws
+        if re.search(PREGNANT, question):
+            answer, laws = f"{PREGNANT_NOTE}\n{answer}", PREGNANT_LAWS + laws
+        return answer, laws
     return None
