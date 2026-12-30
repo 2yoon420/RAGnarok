@@ -103,6 +103,24 @@ def test_표시하지_않은_칸은_모델에_보여_주지_않고_인용은_원
     assert shown[4] == "- 모자 (  )"  # 고른 칸이 없으면 그대로 둔다
 
 
+@pytest.mark.parametrize(
+    "line",
+    ["12. 수습 기간 : (    )개월", "수습 기간 : (  ) 개월", "제12조 수습 기간 : ____개월", "3. 임금 : (   )원", "10) 근로시간 : [  ]시간"],
+)
+def test_빈칸_뒤에_단위만_남은_줄도_빈칸으로_본다(line):
+    assert extract.drop_empty(line) == ""
+    assert "[빈칸]" in extract.mark_empty(line)
+    assert is_blank("개월", line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["12. 수습 기간 : (3)개월", "12. 수습 기간 : ( 3 )개월", "수습 기간 : 3(   )개월", "12. 수습 기간 : 3개월", "12. 수습 기간 : 입사일부터 (  )개월, 임금 전액 지급"],
+)
+def test_숫자나_내용이_적힌_줄은_그대로_둔다(line):
+    assert extract.drop_empty(line) == line
+
+
 def test_채우지_않은_빈칸은_모델에_보여_주지_않는다():
     line = "근무와 휴일 : 화요일부터 나흘 근무, 주휴일 매주    요일"
     assert extract.drop_empty(line) == "근무와 휴일 : 화요일부터 나흘 근무"
