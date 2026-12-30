@@ -40,7 +40,7 @@ def test_넣은_문서를_실제로_비교한_결과를_준다(monkeypatch):
         ("판매 경험 1년 이상", "필수", "보완", "가게에서 8개월 동안 옷을 팔았습니다."),  # 기간이 모자라면 보완
         ("SQL 활용 능력", "필수", "충족", "SQL로 매출표를 만들었습니다.")]
     assert data["counts"] == {"안 보임": 1, "보완": 1, "충족": 1} and data["check_count"] == 2
-    assert data["example"] is False and data["warning"] == f"{SKIPPED_WARNING}: 군필자"
+    assert data["example"] is False and (data["warning"], data["skipped"]) == (None, "군필자")
 
 
 def test_요건이_없는_공고는_빈_결과와_안내를_준다(monkeypatch):
@@ -83,6 +83,15 @@ def test_근거_문장이_비어_있으면_충족이나_보완이라고_하지_�
     assert all(item["explanation"] != ITEM["explanation"] and item["tip"] == service.SAFE_RESUME for item in data["items"][:3])
     assert (data["items"][3]["explanation"], data["items"][3]["tip"]) == (unseen["explanation"], unseen["tip"])
     assert data["counts"] == {"안 보임": 4, "보완": 0, "충족": 0} and data["check_count"] == 4
+
+
+def test_제외한_요건은_주의_안내와_나눠서_보낸다(monkeypatch):
+    both = f"{NO_REQUIREMENTS_WARNING} {SKIPPED_WARNING}: 군필자, 해외여행에 결격 없는 분"
+    for warning, expected in ((both, (NO_REQUIREMENTS_WARNING, "군필자, 해외여행에 결격 없는 분")),
+                              (NO_REQUIREMENTS_WARNING, (NO_REQUIREMENTS_WARNING, None)), (None, (None, None))):
+        monkeypatch.setattr(ai, "compare_resume", lambda *args, warning=warning: {"items": [], "warning": warning})
+        data = compare().json()
+        assert (data["warning"], data["skipped"]) == expected
 
 
 def test_실패하면_안내한다(monkeypatch):

@@ -98,6 +98,7 @@ class ResumeResult(_Base):
 
 
 class ResumeResponse(ResumeResult):
+    skipped: str | None = None  # 자기소개서에 쓰지 않는 조건이라 비교에서 뺀 요건. 주의 안내(warning)와 따로 보여 준다
     check_count: int  # 안 보임과 보완의 합
     counts: dict[ResumeStatus, int]
 

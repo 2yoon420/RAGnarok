@@ -8,7 +8,7 @@ from app.chat import answer_question
 from rag.compare import SEARCH_FAILED_WARNING, compare_contract
 from rag.index import IndexProblem
 from rag.llm import ModelConfigError
-from rag.resume import compare_resume
+from rag.resume import SKIPPED_WARNING, compare_resume
 
-__all__ = ["SEARCH_FAILED_WARNING", "IndexProblem", "ModelConfigError", "answer_question", "compare_contract",
-           "compare_resume"]
+__all__ = ["SEARCH_FAILED_WARNING", "SKIPPED_WARNING", "IndexProblem", "ModelConfigError", "answer_question",
+           "compare_contract", "compare_resume"]

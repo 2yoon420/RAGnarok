@@ -62,7 +62,8 @@
 .cmp-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; font-size: 16px; line-height: 26px; }
 .cmp-quote { max-height: 320px; overflow-y: auto; margin: 2px 0; font-size: 15px; line-height: 25px; white-space: pre-wrap; }
 .cmp-law a { color: #04432a; font-size: 15px; font-weight: 600; }
-#cmp-others summary { padding: 10px 0; font: 700 17px/26px var(--serif); cursor: pointer; }
+:is(#cmp-others, #cmp-skipped) summary { padding: 10px 0; font: 700 17px/26px var(--serif); cursor: pointer; }
+#cmp-skipped p { color: var(--sub); font-size: 15px; line-height: 26px; }
 #cmp-others ul { margin: 10px 0 0; padding: 0; list-style: none; }
 #cmp-others li { padding: 3px 0; }
 #cmp-others .cmp-badge { margin-right: 8px; }
@@ -72,11 +73,15 @@
 .linked .summary { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 6px 16px; }
 .linked .summary > div { display: contents; }
 .linked .summary #edit { justify-self: start; padding: 6px 0; }
-.linked .summary h1 { margin: 0; line-height: 44px; text-align: center; white-space: pre-line; }
+.linked .summary h1 { margin: 0; font-size: 30px; line-height: 40px; text-align: center; }
 .linked .summary #restart { grid-area: 1 / 3; justify-self: end; }
 #headline-kinds { grid-column: 1 / -1; color: var(--sub); font-size: 17px; line-height: 26px; text-align: center; }
 .linked :is(.notice, .clear) { max-width: none; margin-top: 0; text-align: center; }
 .linked #cmp-head { justify-content: center; margin: 4px 0 10px; }
+.linked #cmp-kinds { gap: 8px; }
+.linked #cmp-kinds button { min-height: 36px; padding: 0 14px; color: var(--bg); background: #195238; font-size: 14px; font-weight: 600; }
+.linked #cmp-kinds button:disabled { color: #b9d0c3; background: none; }
+.linked #cmp-kinds button[aria-pressed="true"] { color: var(--color); background: var(--bg); box-shadow: none; }
 
 .link-head, .link-row, .link-detail { display: grid; grid-template-columns: minmax(0, 5fr) 132px minmax(0, 7fr); }
 .link-head { margin-bottom: 6px; }
@@ -85,13 +90,13 @@
 .link-row { width: 100%; min-height: 60px; }
 .on-night main .link-row:focus-visible { position: relative; z-index: 1; outline: 3px solid var(--moon); }
 .link-need, .link-mine { display: flex; align-items: center; gap: 14px; padding: 14px 26px; border-bottom: 1px solid #e4dfcc; color: #1d211e; background: var(--paper); }
-.link-row:hover :is(.link-need, .link-mine:not(.empty)) { background: #fbf6e2; }
+.link-row:hover :is(.link-need, .link-mine) { background: #fbf6e2; }
 .link-need { font: 700 19px/28px var(--serif); }
 .link-need small { flex: none; color: #5b665f; font: 400 15px/28px "Pretendard", sans-serif; }
 .link-mine { font-size: 17px; line-height: 26px; }
 .link-mine > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link-mine::after { content: "+"; font-size: 22px; }
-.link-mine.empty { border: 0; color: #cfe0d5; background: none; outline: 2px dashed #6d9c84; outline-offset: -5px; }
+.link-mine.empty { color: #5b665f; }
 .link-line { position: relative; display: grid; place-items: center; }
 .link-line::before { content: ""; position: absolute; top: calc(50% - 1px); left: -7px; right: -7px; border-top: 3px dashed var(--bg); }
 .met .link-line::before { border-top-style: solid; }
@@ -101,7 +106,6 @@
 /* 펼친 줄 */
 .link-row[aria-expanded="true"] > span, .link-row[aria-expanded="true"]:hover > span { color: #1d211e; background: #fbf0c9; }
 .link-row[aria-expanded="true"] .link-line::before { border-color: var(--color); }
-.link-row[aria-expanded="true"] .link-mine { outline: 0; }
 .link-row[aria-expanded="true"] .link-mine > span { overflow: visible; white-space: normal; }
 .link-row[aria-expanded="true"] .link-mine::after { content: "−"; }
 .link-detail { color: #1d211e; background: #fbf0c9; }
@@ -121,7 +125,7 @@
 
   /* 휴대폰에서는 요건과 상태 아래에 내 문장을 둔다 */
   .linked .summary { grid-template-columns: 1fr 1fr; }
-  .linked .summary h1 { grid-area: 2 / 1 / auto / -1; line-height: 36px; }
+  .linked .summary h1 { grid-area: 2 / 1 / auto / -1; font-size: 23px; line-height: 32px; }
   .linked .summary #restart { grid-area: 1 / 2; width: auto; padding: 5px 16px; font-size: 14px; }
   .link-head { display: none; }
   .link-item { margin-bottom: 12px; }

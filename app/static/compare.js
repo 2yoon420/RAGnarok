@@ -27,6 +27,9 @@ function drawCompare() {
   $("cmp-head").hidden = !s.items.length || !kinds.length;
   $("cmp-cards-title").hidden = linked;
   $("cmp-cards-title").textContent = t.cards;
+  $("cmp-skipped").hidden = !s.result.skipped;
+  $("cmp-skipped").open = false;
+  $("cmp-skipped-list").textContent = s.result.skipped || "";
   const others = s.items.filter((i) => !t.kinds.includes(i.status));
   $("cmp-others").hidden = !others.length;
   $("cmp-others").open = false;
@@ -42,10 +45,10 @@ const isPicked = (items) => {
   const { picked } = sessions[mode];
   return items.length > 0 && items.length === picked.length && items.every((i) => picked.includes(i));
 };
-const inOrder = (kind, items) => (kind === "resume" ? linkOrder(items)
-  : [...items].sort((a, b) => TEXT[kind].kinds.indexOf(a.status) - TEXT[kind].kinds.indexOf(b.status)));
-// 처음에는 가장 먼저 확인할 항목을 펼쳐 둔다. 확인할 것이 없으면 모두 접어 둔다
-const firstOpen = (kind, items) => inOrder(kind, items.filter((i) => TEXT[kind].kinds.includes(i.status) && look(i.status).check)).slice(0, 1);
+const inOrder = (kind, items) => [...items].sort((a, b) => TEXT[kind].kinds.indexOf(a.status) - TEXT[kind].kinds.indexOf(b.status));
+// 계약서는 가장 먼저 확인할 항목을 펼쳐 둔다. 확인할 것이 없으면 모두 접어 둔다. 자소서는 늘 모두 접어 둔다
+const firstOpen = (kind, items) => (kind === "resume" ? []
+  : inOrder(kind, items.filter((i) => TEXT[kind].kinds.includes(i.status) && look(i.status).check)).slice(0, 1));
 function pick(items, fromMark) {
   const s = sessions[mode];
   const open = !fromMark && s.picked.includes(items[0]);
@@ -54,11 +57,12 @@ function pick(items, fromMark) {
   drawPicked();
   if (fromMark && s.picked.length) showCard();
 }
-// 상태 버튼은 카드나 줄만 거르고, 그중 첫 항목을 펼친다. 다시 누르면 모두 보여 준다
+// 상태 버튼은 카드나 줄만 거른다. 계약서는 그중 첫 항목을 펼친다. 다시 누르면 모두 보여 준다
 function pickKind(kind) {
   const s = sessions[mode];
   s.kind = s.kind === kind ? null : kind;
-  if (s.kind) s.picked = inOrder(mode, s.items.filter((i) => i.status === kind)).slice(0, 1);
+  if (s.kind && mode === "resume") s.picked = s.picked.filter((i) => i.status === kind); // 누른 줄만 펼친다
+  else if (s.kind) s.picked = inOrder(mode, s.items.filter((i) => i.status === kind)).slice(0, 1);
   drawPicked();
 }
 function drawPicked() {
@@ -251,7 +255,7 @@ const isMet = (i) => i.status === "충족";
 
 function linkTitle(items) {
   const met = items.filter(isMet).length;
-  return `공고가 요구하는 ${items.length}가지 요건 중\n${met ? `${met}가지가 충족됐어요` : "충족된 요건이 아직 없어요"}`;
+  return `${items.length}개 요건 중 ${met ? `${met}개를 충족했어요` : "충족한 요건이 아직 없어요"}`;
 }
 function kindSummary(items) {
   return ["필수", "우대"].map((kind) => [kind, items.filter((i) => i.kind === kind)]).filter(([, own]) => own.length)

@@ -138,5 +138,8 @@ async def compare_resume(req: ResumeRequest) -> ResumeResponse:
                 changes[field] = item.category if field == "title" else SAFE_RESUME
         items.append(item.model_copy(update=changes))
     counts = {status: sum(item.status == status for item in items) for status in get_args(ResumeStatus)}
-    return ResumeResponse(warning=result.warning, suggestions=result.suggestions, items=items, example=result.example,
+    # 비교 함수는 안내를 한 문장으로 이어 보낸다. 제외한 요건은 주의할 일이 아니므로 나눠서 보낸다
+    warning, _, skipped = (result.warning or "").partition(f"{ai.SKIPPED_WARNING}: ")
+    return ResumeResponse(warning=warning.strip() or None, skipped=skipped.strip() or None,
+                          suggestions=result.suggestions, items=items, example=result.example,
                           check_count=counts["안 보임"] + counts["보완"], counts=counts)
