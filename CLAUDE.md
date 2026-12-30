@@ -71,7 +71,7 @@ app/                서비스 (송중현)
   service.py        AI 함수를 부르고 결과를 확인해 화면용으로 정리
   ai.py             서버가 부르는 AI 함수를 모아 둔 곳
   chat.py           질문창의 흐름 (LangGraph). 이어지는 질문 이해하기
-  fake_ai.py        예시 응답
+  fake_ai.py        테스트용 예시 응답
   schemas.py        화면과 주고받는 형식
   checks.py         인용문과 단정하는 말 확인
   errors.py         한국어 오류 안내
@@ -88,7 +88,7 @@ rag/                RAG와 모델 연동 (이후윤)
   numbers.py        금액, 기간, 시각을 코드로 비교
   judge.py          문장의 뜻 비교, 설명과 물어볼 말
   compare.py        공고와 계약서 비교
-  resume.py         공고와 자기소개서 비교 (화면에는 아직 연결 전)
+  resume.py         공고와 자기소개서 비교
   ask.py            질문에 답하기 (강금강)
   calculate.py      퇴직금과 수당 계산 (강금강)
   measure.py, measure_time.py, questions.csv   검색 성능과 응답 시간 재기
@@ -106,7 +106,6 @@ tasks/              PRD와 작업 목록 (각자)
 
 | 정할 것 | 지금 상태 |
 |---|---|
-| 자기소개서 비교를 화면에 연결하기 | `rag/resume.py`는 있지만 `app/ai.py`는 아직 예시(`app/fake_ai.py`)를 쓴다. 누가 연결할지 송중현과 정한다 |
 | 비교의 제한 시간 | 지금은 질문과 함께 60초(`app/service.py`). 이후윤이 잰 결과로는 비교만 37초로 줄일 수 있다 |
 | 늘린 법령 자료를 코드에 반영하기 | 서비스는 1,317개 DB를 쓰지만 `rag/scope.py`에는 그 변경이 없어 저장소로 만들면 1,153개가 된다. 바꿀 내용은 `docs/법령_자료_수정안.md` 5장 |
 
