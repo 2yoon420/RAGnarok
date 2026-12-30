@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -151,6 +151,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -221,3 +223,20 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# RAGnarok 프로젝트
+# 개인 설정
+CLAUDE.local.md
+
+# 벡터 DB (다시 만들 수 있음)
+chroma_db/
+
+# 운영체제
+.DS_Store
+
+# 공유자료. 법령 원문과 목록만 올린다. 안내서, 가상 문서, 채용공고는 팀 안에서만 나눈다
+/data/*
+!/data/README.md
+!/data/01_법령/
+!/data/05_시행예정/
+!/data/laws_extra.json

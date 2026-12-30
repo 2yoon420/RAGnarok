@@ -1,0 +1,76 @@
+/* 비교 결과 화면(계약서, 자소서). 배치는 팀의 시연 화면, 색은 '밤의 책상'(짙은 녹색 위에 밝은 문서)이다. */
+.k-bad { --color: #a01522; --bg: #ffd3d0; }
+.k-yellow { --color: #665000; --bg: #fff09c; }
+.k-info { --color: #1e4d8c; --bg: #dbe9fb; }
+.k-good { --color: #0b5a36; --bg: #c4f2d6; }
+.k-plain { --color: #55625a; --bg: #e9ecea; }
+
+/* 밤의 책상: 바탕은 짙은 녹색, 문서와 설명은 밝은 종이, 고른 카드는 옅은 달빛 색. 바탕과 버튼은 style.css의 .on-night에 있다 */
+#view-result .notice { padding: 0; color: var(--sub); background: none; }
+
+#compare { overflow-wrap: anywhere; }
+#compare .panel { margin-bottom: 48px; border: 0; background: none; }
+#compare .panel > h2 { display: none; }
+#cmp-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+#cmp-kinds button { padding: 5px 16px; border-radius: 99px; color: var(--color); background: var(--bg); font-weight: 700; }
+#cmp-kinds button:disabled { color: #b9d0c3; background: #195238; cursor: not-allowed; }
+#cmp-kinds button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--night), 0 0 0 5px var(--moon); }
+#cmp-docs, #cmp-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+#cmp-docs { margin-top: 20px; }
+
+.cmp-box { --sub: #5b665f; border-radius: 3px; color: #1d211e; background: var(--paper); }
+.cmp-doc { max-height: 640px; overflow-y: auto; font-size: 15px; line-height: 2; white-space: pre-wrap; }
+.cmp-notes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 15px; }
+.cmp-notes:empty { display: none; }
+
+.cmp-mark { padding: 2px 3px; border-radius: 3px; color: var(--color); background: var(--bg); cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.cmp-mark::before { content: attr(data-kind); margin-right: 5px; padding: 0 5px; border-radius: 3px; color: #fff; background: var(--color); font-size: 12px; font-weight: 700; }
+.cmp-mark[aria-pressed="true"] { box-shadow: 0 0 0 2px #d9a92b; font-weight: 700; }
+.cmp-mark.dim { opacity: .8; }
+
+/* 조건 카드 */
+#cmp-columns { margin-bottom: 20px; }
+#cmp-columns h2 { margin-bottom: 14px; color: #fff; font-size: 24px; line-height: 32px; }
+.cmp-card { display: block; width: 100%; margin-bottom: 14px; padding: 18px 20px; border: 1px solid #2f6349; border-radius: 14px; background: #115035; }
+.cmp-card:hover { background: #185c3f; }
+.cmp-title { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font: 700 19px/28px var(--serif); }
+.cmp-badge { flex: none; font-family: "Pretendard", sans-serif; padding: 1px 10px; border-radius: 99px; color: var(--color); background: var(--bg); font-size: 14px; font-weight: 700; }
+.cmp-more { margin-left: auto; color: var(--moon); font-size: 22px; line-height: 1; }
+.cmp-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.cmp-pair > span { padding: 8px 12px; border-radius: 8px; background: var(--night); font-size: 15px; }
+.cmp-pair > span:last-child { color: #fff; font-weight: 700; }
+.cmp-pair small { display: block; color: #b9d0c3; font-size: 13px; font-weight: 400; }
+.cmp-reason { display: block; margin-top: 10px; color: #cfe0d5; }
+.cmp-card[aria-pressed="true"] { border-color: #ebdfb9; color: #2a2408; background: #ebdfb9; box-shadow: 0 0 24px #f6df9a26; }
+.cmp-card[aria-pressed="true"] .cmp-pair > span { background: #faf5e4; }
+.cmp-card[aria-pressed="true"] .cmp-pair > span:last-child { color: var(--color); }
+.cmp-card[aria-pressed="true"] :is(.cmp-pair small, .cmp-reason) { color: #4f4519; }
+.cmp-card[aria-pressed="true"] .cmp-more { color: inherit; }
+
+/* 고른 카드의 설명. 긴 카드 목록을 내려도 옆에 따라온다. 아래쪽은 말풍선 버튼 자리로 비워 둔다 */
+#cmp-detail { position: sticky; top: 16px; max-height: calc(100vh - 120px); overflow-y: auto; scroll-margin: 16px 0 104px; }
+.cmp-guide { display: grid; place-items: center; min-height: 260px; padding: 24px; border: 1px dashed #5d8a73; border-radius: 14px; color: #cfe0d5; font-size: 16px; text-align: center; }
+.small-only { display: none; }
+.cmp-box { margin-bottom: 14px; padding: 28px 32px; }
+.cmp-box h4 { margin: 0 0 14px; font-size: 22px; line-height: 30px; }
+.cmp-request { margin-bottom: 16px; padding: 14px 18px; border-radius: 10px; background: #fbf0c9; font-size: 16px; line-height: 26px; }
+p.cmp-request { margin-bottom: 0; }
+.cmp-request strong { color: #04432a; font-size: 14px; }
+.cmp-request button { margin-top: 8px; padding: 3px 12px; border: 1px solid #cfc49a; border-radius: 5px; background: #fff; font-size: 14px; line-height: 22px; }
+.cmp-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 12px 0 8px; }
+.cmp-quote { max-height: 190px; overflow-y: auto; margin-bottom: 8px; font-size: 15px; line-height: 27px; white-space: pre-wrap; }
+.cmp-box a { color: #04432a; font-weight: 600; }
+#cmp-others summary { font: 700 17px/26px var(--serif); cursor: pointer; }
+#cmp-others ul { margin: 10px 0 0; padding: 0; list-style: none; }
+#cmp-others li { padding: 3px 0; }
+#cmp-others .cmp-badge { margin-right: 8px; }
+
+@media (max-width: 800px) {
+  #cmp-docs, #cmp-columns { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .cmp-box { padding: 20px; }
+  .cmp-doc { max-height: none; }
+  #cmp-detail { position: static; max-height: none; }
+  .cmp-guide { min-height: 140px; }
+  .wide-only { display: none; }
+  .small-only { display: inline; }
+}

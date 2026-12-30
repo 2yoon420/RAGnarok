@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서명전야</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts/gowun-batang.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="compare.css">
+</head>
+<body>
+<div class="curtain" aria-hidden="true"></div>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="#" id="home">
+      <img src="icon.svg" alt="" width="36" height="36">
+      <span class="logo" data-app-name></span>
+    </a>
+    <span class="now" id="now"></span>
+  </div>
+</header>
+
+<!-- 1. 시작: 문서 넣기 -->
+<main id="view-input" class="narrow" hidden>
+  <div class="intro"><h1 id="intro-title"></h1><p id="intro-text"></p></div>
+  <form id="form" class="panel" novalidate>
+    <div class="docs">
+      <div class="doc">
+        <div class="tabs" role="group" aria-label="내 문서 고르기">
+          <button type="button" data-mode="resume">지원 전 자소서</button>
+          <button type="button" data-mode="contract">서명 전 계약서</button>
+        </div>
+        <div class="sheet tabbed" id="mine-sheet">
+          <label class="sheet-title" for="mine" id="mine-label"></label>
+          <textarea id="mine" aria-describedby="mine-error"></textarea>
+        </div>
+        <p class="field-error" id="mine-error" role="alert" hidden></p>
+      </div>
+      <div class="doc">
+        <div class="sheet" id="posting-sheet">
+          <div class="sheet-head">
+            <span class="sheet-title" id="posting-label">채용공고</span>
+            <button type="button" class="text-btn" id="posting-switch"></button>
+          </div>
+          <div id="posting-search">
+            <div class="search">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input id="company" type="text" autocomplete="off" aria-label="기업명 검색" placeholder="기업명을 검색하세요">
+              <button type="button" id="company-clear" aria-label="검색어 지우기" hidden><svg class="icon"><use href="#i-close"/></svg></button>
+            </div>
+            <div id="posting-list"></div>
+            <p class="note" id="posting-note">예시로 넣은 가상 회사예요. 다른 공고는 직접 붙여넣어 주세요.</p>
+          </div>
+          <textarea id="posting" aria-labelledby="posting-label" aria-describedby="posting-error" placeholder="채용공고 내용을 붙여넣어 주세요"></textarea>
+        </div>
+        <p class="field-error" id="posting-error" role="alert" hidden></p>
+      </div>
+    </div>
+    <div class="form-foot">
+      <fieldset id="size">
+        <legend>회사 규모</legend>
+        <div class="seg">
+          <label><input type="radio" name="size" value="4명 이하"><span>4명 이하</span></label>
+          <label><input type="radio" name="size" value="5~29명"><span>5~29명</span></label>
+          <label><input type="radio" name="size" value="30명 이상"><span>30명 이상</span></label>
+          <label><input type="radio" name="size" value="모름"><span>잘 모르겠어요</span></label>
+        </div>
+        <p class="field-error" id="size-error" role="alert" hidden></p>
+      </fieldset>
+      <p class="note" id="resume-note" hidden>자소서 비교는 아직 준비 중이라, 지금은 미리 만든 예시 결과를 보여 드려요.</p>
+      <button type="submit" class="primary">비교하기</button>
+    </div>
+  </form>
+</main>
+
+<!-- 2. 비교하는 중 -->
+<main id="view-loading" class="wide" hidden>
+  <section class="summary">
+    <div>
+      <p class="note" id="elapsed" aria-hidden="true"></p>
+      <h1 id="loading-title" tabindex="-1"></h1>
+    </div>
+    <button type="button" class="outline" id="cancel">비교 취소</button>
+  </section>
+  <div class="working">
+    <div class="bar" aria-hidden="true"></div>
+    <p role="status" id="loading-text"></p>
+  </div>
+  <section class="block" aria-label="비교하는 문서">
+    <h2>비교하는 문서</h2>
+    <div class="pair" id="loading-docs"></div>
+  </section>
+  <section class="block" aria-hidden="true">
+    <h2 id="loading-list"></h2>
+    <div class="rows">
+      <div class="ghost"><i></i><i style="width:34%"></i></div>
+      <div class="ghost"><i></i><i style="width:26%"></i></div>
+      <div class="ghost"><i></i><i style="width:40%"></i></div>
+    </div>
+  </section>
+</main>
+
+<!-- 3. 비교하지 못했을 때 -->
+<main id="view-fail" class="narrow" hidden>
+  <section class="fail">
+    <svg class="icon"><use id="fail-icon" href="#i-error"/></svg>
+    <h1 id="fail-title" tabindex="-1"></h1>
+    <p id="fail-text"></p>
+    <dl class="kept">
+      <dt>넣은 문서는 그대로 있어요</dt>
+      <dd><span id="kept-mine"></span><span id="kept-posting"></span></dd>
+    </dl>
+    <div class="fail-actions">
+      <button type="button" class="outline" id="fail-edit">문서 수정</button>
+      <button type="button" class="primary" id="retry">다시 비교하기</button>
+    </div>
+    <button type="button" class="text-btn" id="show-example">미리 만든 예시 결과 보기</button>
+  </section>
+</main>
+
+<!-- 4. 결과 -->
+<main id="view-result" class="wide" hidden>
+  <section class="summary">
+    <div>
+      <button type="button" class="text-btn" id="edit">← 문서 수정</button>
+      <h1 id="headline" tabindex="-1"></h1>
+    </div>
+    <button type="button" class="outline" id="restart">새로 비교하기</button>
+  </section>
+  <p class="clear" id="clear-text" hidden></p>
+  <p class="notice" id="example-note" hidden></p>
+  <!-- 비교 결과(compare.js) -->
+  <div id="compare" class="block">
+    <section class="panel">
+      <h2>비교한 문서</h2>
+      <div id="cmp-kinds"></div>
+      <p class="note" id="cmp-hint" aria-live="polite"></p>
+      <div id="cmp-docs"></div>
+    </section>
+    <div id="cmp-columns">
+      <section><h2 id="cmp-cards-title"></h2><div id="cmp-cards"></div></section>
+      <section><div id="cmp-detail"><h2 id="cmp-grounds-title"></h2><div id="cmp-grounds"></div></div></section>
+    </div>
+    <details class="panel" id="cmp-others"><summary id="cmp-others-title"></summary><ul id="cmp-others-list"></ul></details>
+  </div>
+  <p class="note" id="footer"></p>
+</main>
+
+<!-- 5. 질문창: 결과 화면 오른쪽 아래 버튼을 누르면 열린다 -->
+<button type="button" class="chat-open" id="chat-open" aria-expanded="false" aria-controls="qa" hidden><svg class="icon"><use href="#i-chat"/></svg><span id="chat-label"></span></button>
+<section class="chat" id="qa" role="dialog" aria-labelledby="chat-title" hidden>
+  <header>
+    <h2 id="chat-title"></h2>
+    <button type="button" class="chat-close" id="chat-close" aria-label="질문창 닫기"><svg class="icon"><use href="#i-close"/></svg></button>
+  </header>
+  <div class="chat-body" id="chat-body">
+    <p class="chat-hello" id="chat-hello"></p>
+    <div id="thread" aria-live="polite"></div>
+    <div id="suggestions"></div>
+  </div>
+  <form id="ask" novalidate>
+    <input id="question" maxlength="500" autocomplete="off" aria-label="질문" placeholder="질문을 적어 주세요">
+    <button type="submit" class="primary" id="send">보내기</button>
+  </form>
+  <p class="note" id="ask-note"></p>
+</section>
+
+<!-- 아이콘: i-down, i-right, i-chat은 Material Symbols (Apache License 2.0), 나머지는 직접 그림 -->
+<svg hidden>
+  <symbol id="i-down" viewBox="0 -960 960 960"><path d="M480-345 240-585l43-43 197 198 197-197 43 43-240 239Z"/></symbol>
+  <symbol id="i-right" viewBox="0 -960 960 960"><path d="M530-481 332-679l43-43 241 241-241 241-43-43 198-198Z"/></symbol>
+  <symbol id="i-chat" viewBox="0 -960 960 960"><path d="M80-80v-740q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H240L80-80Zm134-220h606v-520H140v600l74-80Zm-74 0v-520 520Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4Z"/></symbol>
+  <symbol id="i-error" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 1.7a7.3 7.3 0 1 1 0 14.6 7.3 7.3 0 0 1 0-14.6ZM11.1 7.5h1.8v6h-1.8Zm0 7.4h1.8v1.8h-1.8Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 1.7a7.3 7.3 0 1 1 0 14.6 7.3 7.3 0 0 1 0-14.6Zm-.9 2.8v5l4 2.4.9-1.5-3.2-1.9v-4Z"/></symbol>
+  <symbol id="i-offline" viewBox="0 0 24 24"><path d="M12 6c3.4 0 6.600 1.300 9 3.500l-1.200 1.300A11.500 11.500 0 0 0 12 7.800c-3 0-5.700 1.100-7.800 3L3 9.500A13.300 13.300 0 0 1 12 6Zm0 4.500c2.200 0 4.200.8 5.800 2.200l-1.200 1.300a7 7 0 0 0-9.200 0l-1.200-1.300A8.700 8.700 0 0 1 12 10.500Zm0 4.500a2 2 0 1 1 0 4 2 2 0 0 1 0-4ZM4.300 3 21 19.700 19.700 21 3 4.300Z"/></symbol>
+</svg>
+<script src="config.js"></script>
+<script src="sample.js"></script>
+<script src="api.js"></script>
+<script src="compare.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
