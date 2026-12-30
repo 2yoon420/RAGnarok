@@ -74,6 +74,17 @@ def test_원문에_없는_근거로_충족이라고_하지_않는다(monkeypatch
     assert data["counts"] == {"안 보임": 1, "보완": 0, "충족": 2}
 
 
+def test_근거_문장이_비어_있으면_충족이나_보완이라고_하지_않는다(monkeypatch):
+    unseen = ITEM | {"status": "안 보임", "resume_quote": None, "explanation": "찾지 못했어요."}
+    items = [ITEM | {"resume_quote": None}, ITEM | {"status": "보완", "resume_quote": None}, ITEM | {"resume_quote": " "}, unseen]
+    monkeypatch.setattr(ai, "compare_resume", lambda *args: {"items": items})
+    data = compare().json()
+    assert [(item["status"], item["resume_quote"]) for item in data["items"]] == [("안 보임", None)] * 4
+    assert all(item["explanation"] != ITEM["explanation"] and item["tip"] == service.SAFE_RESUME for item in data["items"][:3])
+    assert (data["items"][3]["explanation"], data["items"][3]["tip"]) == (unseen["explanation"], unseen["tip"])
+    assert data["counts"] == {"안 보임": 4, "보완": 0, "충족": 0} and data["check_count"] == 4
+
+
 def test_실패하면_안내한다(monkeypatch):
     def broken(*args):
         raise RuntimeError

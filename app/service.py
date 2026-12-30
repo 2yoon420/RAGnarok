@@ -128,9 +128,10 @@ async def compare_resume(req: ResumeRequest) -> ResumeResponse:
         changes = {}
         if item.posting_quote is not None and not has_quote(req.posting, item.posting_quote):
             changes["posting_quote"] = None
-        if item.resume_quote is not None and not has_quote(req.resume, item.resume_quote):
-            # 근거 문장이 없으면 충족이나 보완이라고 할 수 없다
-            changes |= {"resume_quote": None, "status": "안 보임",
+        no_quote = item.resume_quote is None and item.status != "안 보임"
+        if no_quote or (item.resume_quote is not None and not has_quote(req.resume, item.resume_quote)):
+            # 근거 문장이 없거나 원문에 없으면 충족이나 보완이라고 할 수 없다. 그 상태에 맞춰 쓴 보완 방법도 바꾼다
+            changes |= {"resume_quote": None, "status": "안 보임", "tip": SAFE_RESUME,
                         "explanation": "자기소개서에서 근거 문장을 확인하지 못했어요."}
         for field in ("title", "explanation", "tip"):
             if has_banned_word(getattr(item, field)):
