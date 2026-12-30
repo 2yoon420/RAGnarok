@@ -92,7 +92,7 @@ rag/                RAG와 모델 연동 (이후윤)
   ask.py            질문에 답하기 (강금강)
   calculate.py      퇴직금과 수당 계산 (강금강)
   measure.py, measure_time.py, questions.csv   검색 성능과 응답 시간 재기
-data/               법령 원문과 자료 목록 (강금강)
+data/               법령 원문, 고용노동부 해석, 자료 목록 (강금강)
 docs/               시행착오 기록, 법령 자료 수정안, 법령 찾기 안내
 tests/              자동 테스트 (정도욱)
 tasks/              PRD와 작업 목록 (각자)

@@ -514,6 +514,18 @@ def test_탄력근무_이야기가_없으면_그_정산_조항을_주지_않는�
         ("국민연금 안 내고 월급을 더 받을 수 있나요?", "국민연금법 제8조제1항"),
         ("고용보험에 가입해야 하나요?", "고용보험법 제8조제1항"),
         ("산재 보험은 의무인가요?", "산업재해보상보험법 제6조"),
+        ("두 번 지각했는데 주휴수당이 나오나요?", ask.LATE),
+        ("사장님 사정으로 하루 쉬었는데 주휴수당은요?", ask.PART_CLOSED),
+        ("일주일 내내 휴업하면 주휴수당은요?", ask.WEEK_CLOSED),
+        ("휴업 중인 무급 토요일도 휴업수당을 주나요?", ask.UNPAID_SATURDAY),
+        ("평균임금은 어떻게 계산하나요?", "근로기준법 제2조제1항"),
+        ("무단결근하고 연락도 안 되는데 퇴직 처리할 수 있나요?", "근로기준법 제23조제1항"),
+        ("감봉도 구제신청이 되나요?", "근로기준법 제28조제1항"),
+        ("근로계약서에 무엇을 적어야 하나요?", "기간제법 제17조"),
+        ("최저임금이 오르면 계약서를 다시 받나요?", "근로기준법 시행령 제8조의2"),
+        ("퇴직금 중간정산은 언제 되나요?", "근로자퇴직급여 보장법 시행령 제3조제1항"),
+        ("육아휴직을 분할해서 쓸 수 있나요?", f"{EQUALITY} 제19조의4제1항"),
+        ("육아휴직 중에 유산하면 휴가가 있나요?", f"{EQUALITY} 시행령 제14조제3항"),
     ],
 )
 def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title):
@@ -541,6 +553,11 @@ def test_조건이_나뉘어_있는_조항은_늘_함께_본다(question, title)
         ("4대보험은 꼭 들어야 하나요?", "국민연금법 시행령 제2조"),
         ("계약서에 근로시간과 4대보험이 적혀 있나요?", "국민연금법 시행령 제2조"),
         ("전세 계약을 갱신해 달라고 할 수 있나요?", "기간제법 제4조제1항"),
+        ("무단결근하면 주휴수당을 못 받나요?", ask.LATE),
+        ("지각하면 월급을 깎나요?", ask.LATE),
+        ("무단결근으로 퇴직하면 임금을 줘야 하나요?", "근로기준법 제26조"),
+        ("산재로 휴업급여를 받는데 주휴수당은요?", ask.PART_CLOSED),
+        ("계약서에 휴일이 무엇이라고 적혀 있나요?", "기간제법 제17조"),
     ],
 )
 def test_다른_주제의_질문에는_조항을_붙이지_않는다(question, title):
@@ -896,7 +913,7 @@ def test_없는_규모는_오류이고_받은_값을_보여_주지_않는다():
 def test_늘_함께_보는_조항은_적용_규모를_알고_있다():
     for _, names in ask.ALWAYS_READ:
         for name in names:
-            if name == ask.LABOR_DAY_LAW:  # 조 번호가 없는 한 문장의 법
+            if name == ask.LABOR_DAY_LAW or name in ask._INTERPRETED:  # 조 번호가 없는 한 문장의 법과 해석
                 continue
             law_name, article, paragraph = ask.re.fullmatch(
                 r"(.+) (제\d+조(?:의\d+)?)(?:제(\d+)항)?", name
@@ -955,3 +972,142 @@ def test_퇴직금이_월급에_포함됐다는_말로_결론을_내리지_않�
     ]
     result = answer_question("퇴직금을 나중에 따로 못 받나요?", POSTING, f"{CONTRACT}\n{line}", "5~29명")
     assert result["answer"].split("\n") == ["계약서에는 퇴직금이 월급에 포함된다고 적혀 있어요.", SEE_MORE]
+
+
+@pytest.fixture
+def interpreted():
+    """해석과 관련 조항만 받은 때. 이름 대신 이 이름표를 근거로 든다."""
+    laws = [
+        *ask.get_laws([ask.LATE, ask.PART_CLOSED, ask.WEEK_CLOSED, ask.UNPAID_SATURDAY]),
+        ask.Law("근로기준법 시행령 제30조제1항", "휴일", "소정근로일을 개근한 자에게 주어야 한다", 1, "law", None, None),
+        ask.Law("근로기준법 제23조제1항", None, "정당한 이유 없이 해고, 휴직, 정직, 전직, 감봉(이하 부당해고등)을 하지 못한다", 5, "law", None, None),
+        ask.Law("근로기준법 제2조제1항", None, "평균임금이란 3개월 동안의 임금 총액을 그 기간의 총일수로 나눈 금액", 1, "law", None, None),
+        ask.Law("근로기준법 제28조제1항", None, "부당해고등을 하면 노동위원회에 구제를 신청할 수 있다", 5, "law", None, None),
+        ask.Law("기간제법 제17조", None, "6. 근로일 및 근로일별 근로시간", 1, "law", None, None),
+    ]
+    return dict(zip(("지각", "휴업", "전부 휴업", "토요일", "30", "23", "2", "28", "17"), laws, strict=True))
+
+
+def test_해석은_벡터_DB가_아니라_파일에서_읽고_법이_아니라고_밝힌다():
+    for law in ask.get_laws(list(ask._INTERPRETED)):
+        source = law.as_source()
+        Answer.model_validate({"answer": "답", "sources": [source]})
+        assert source["title"].startswith("고용노동부 해석") and "법 조문이 아니" in source["text"]
+        assert source["url"].startswith("https://1350.moel.go.kr/")
+
+
+@pytest.mark.parametrize(
+    ("text", "refs", "shown"),
+    [
+        # 해석에 적힌 결론은 "~므로"로 옮겨도 된다
+        ("지각은 결근이 아니므로 결근한 날이 없으면 주휴수당을 받아요.", ["지각"], True),
+        ("따라서 휴업한 날을 뺀 나머지 날을 모두 출근했으면 주휴일을 받아요.", ["휴업"], True),
+        ("무급휴무일인 토요일은 휴업이 아니므로 휴업수당을 주지 않아도 돼요.", ["토요일"], True),
+        # 법 조문만 근거로 든 결론은 그대로 막는다
+        ("결근한 날이 없으므로 주휴수당을 받아요.", ["30"], False),
+        # 해석과 반대인 결론
+        ("지각하면 개근이 아니어서 주휴수당을 받을 수 없어요.", ["30"], False),
+        ("조퇴한 주에는 주휴수당이 지급되지 않아요.", ["지각"], False),
+        ("하루라도 휴업하면 주휴수당을 받을 수 없어요.", ["휴업"], False),
+        ("무급휴무일도 휴업기간에 포함돼요.", ["토요일"], False),
+        ("결근하면 그 주의 주휴수당을 받을 수 없어요.", ["30"], True),
+        # 해석을 법에 적힌 말로 바꾸지 않는다
+        ("시행령에는 지각과 조퇴가 결근이 아니라고 명시돼 있어요.", ["30", "지각"], False),
+        # 부당해고의 뜻은 옮기고, 이 해고가 부당한지는 판단하지 않는다
+        ("정당한 이유 없는 해고나 감봉은 부당해고에 해당해요.", ["23"], True),
+        ("이 해고는 부당해고에 해당해요.", ["23"], False),
+        ("감봉은 부당해고등에 포함되므로 구제를 신청할 수 있어요.", ["23", "28"], True),
+        ("지각은 결근이 아니기 때문에 결근한 날이 없으면 주휴수당을 받아요.", ["지각"], True),
+        ("한 주를 모두 휴업하면 주휴일은 따로 지급되지 않고 휴업수당에 포함돼요.", ["전부 휴업"], True),
+        ("주휴일은 개근해야 보장되고 휴업 시에는 적용되지 않아요.", ["30"], False),
+        # 조건 없이 받는다고만 하면 틀린다
+        ("하루 휴업해도 주휴수당을 받을 수 있어요.", ["휴업"], False),
+        ("주휴수당이 지급돼요.", ["지각"], False),
+        ("계약서에는 휴게시간과 계약기간을 적어야 해요.", ["17"], False),
+        ("해고를 예고하지 않은 것도 구제를 신청할 수 있어요.", ["28"], False),
+        ("평균임금은 3개월 동안의 임금 총액을 총일수로 나눈 금액이에요.", ["2"], True),
+        ("평균임금은 임금 총액을 총 근로시간 수로 나눈 금액이에요.", ["2"], False),
+        ("기간제근로자의 계약서에는 근로일별 근로시간을 적어요.", ["17"], False),
+        ("단시간근로자의 계약서에는 근로일별 근로시간도 적어요.", ["17"], True),
+    ],
+)
+def test_해석에_적힌_결론은_보여_주고_반대인_결론은_막는다(interpreted, text, refs, shown):
+    assert ask._is_supported(ask._Sentence(text=text, refs=refs), "", interpreted, {}, False) is shown
+
+
+def test_작은_회사에는_휴업수당에_관한_해석을_근거로_쓰지_않는다(monkeypatch):
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=[], warning=None))
+    always = ask.get_laws([ask.PART_CLOSED, ask.WEEK_CLOSED])
+    laws, must_tell, *_ = ask._collect_laws("일주일 휴업하면 주휴수당은요?", "4명 이하", always)
+    assert [law.title for law in laws] == [ask.PART_CLOSED]
+    assert [law.title for law in must_tell] == [ask.WEEK_CLOSED]
+
+
+def test_구제신청을_말하면_그_조항도_근거에_넣는다(model, monkeypatch):
+    laws = [
+        ask.Law("근로기준법 제23조제1항", None, "정당한 이유 없이 해고하지 못한다", 5, "law", None, None),
+        ask.Law("근로기준법 제28조제1항", None, "부당해고등을 하면 노동위원회에 구제를 신청할 수 있다", 5, "law", None, None),
+    ]
+    monkeypatch.setattr(ask, "get_laws", lambda titles: [law for law in laws if law.title in titles])
+    model.sentences = [("정당한 이유 없이 해고하면 구제를 신청할 수 있어요.", ["근로기준법 제23조제1항"])]
+    result = answer_question("부당해고 구제를 받을 수 있나요?", "", "", "30명 이상")
+    assert result["answer"].startswith("정당한 이유 없이 해고하면")
+    assert titles(result) == [law.title for law in laws]
+
+
+@pytest.mark.parametrize("text", ["지각해도 주휴수당을 받아요.", "지각하면 주휴수당을 받을 수 없어요."])
+def test_해석을_옮긴_문장이_모두_빠지면_정해_둔_답을_쓴다(model, monkeypatch, text):
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=[], warning=None))
+    model.sentences = [(text, ["지각·조퇴와 주휴수당"])]
+    result = answer_question("지각했는데 주휴수당이 나오나요?", "", "", "4명 이하")
+    assert result["answer"] == ask._INTERPRETED[ask.LATE]
+    assert titles(result) == [ask.LATE]
+
+
+def test_질문에_없는_출근을_했다고_단정하지_않는다(model, monkeypatch):
+    monkeypatch.setattr(ask, "find_laws", lambda *_: SimpleNamespace(sources=[], warning=None))
+    model.sentences = [("나머지 날을 모두 개근했으므로 주휴수당을 받아요.", ["일부만 휴업한 주의 주휴수당"])]
+    result = answer_question("회사 사정으로 하루 쉬면 주휴수당은요?", "", "", "30명 이상")
+    assert result["answer"].startswith("나머지 날을 모두 개근했으면 주휴수당을 받아요.")
+
+
+def test_1년을_12개월로_풀어_써도_된다():
+    law = ask.Law("근로자퇴직급여 보장법 제4조제1항", None, "계속근로기간이 1년 미만인 근로자는 제외한다", 1, "law", None, None)
+    for text, shown in (("1년(12개월) 이상 일해야 해요.", True), ("12시간 이상 일해야 해요.", False)):
+        assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), "", {"1": law}, {}, False) is shown
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        ("평균임금은 어떻게 산정하나요?", ask.AVERAGE_WAGE_ANSWER),
+        ("퇴직금을 미리 받을 수 있는 경우는요?", ask.EARLY_SEVERANCE_ANSWER),
+        ("퇴직금 중간정산 사유가 뭐예요?", ask.EARLY_SEVERANCE_ANSWER),
+        ("최저임금이 오르면 계약서를 새로 써야 하나요?", ask.NEW_MINIMUM_ANSWER),
+        ("휴업수당은 평균임금으로 어떻게 계산하나요?", None),
+        ("퇴직금은 언제 받나요?", None),
+        ("계약서에 평균임금이 어떻게 적혀 있나요?", None),
+        ("계약서에 적힌 월급이 최저임금보다 적나요?", None),
+    ],
+)
+def test_조건이_많은_질문은_조문과_대조한_답을_한다(model, monkeypatch, question, answer):
+    assert next((a for words, _, a in ask.FIXED_ANSWERS if words.search(question)), None) == answer
+    if answer:
+        monkeypatch.setattr(ask, "get_laws", lambda names: [ask.Law(n, None, "원문", 1, "law", None, None) for n in names])
+        result = answer_question(question, POSTING, CONTRACT, "4명 이하")
+        assert result["answer"] == answer and len(titles(result)) >= 2 and not model.users
+
+
+@pytest.mark.parametrize(
+    ("title", "text", "shown"),
+    [
+        ("근로기준법 제17조제2항", "수습 급여가 바뀌면 근로자가 요구할 때 서면을 받아요.", False),
+        ("근로기준법 제17조제2항", "취업규칙이 바뀌어 임금이 달라지면 근로자가 요구할 때 서면을 받아요.", True),
+        (f"{EQUALITY} 시행령 제14조제3항", "육아휴직은 알린 날부터 30일이 되는 날 끝나요.", False),
+        (f"{EQUALITY} 시행령 제14조제3항", "유산한 날을 기준으로 육아휴직이 끝나요.", False),
+        (f"{EQUALITY} 시행령 제14조제3항", "회사가 근무개시일을 지정하지 않으면 알린 날부터 30일이 되는 날 끝나요.", True),
+    ],
+)
+def test_일부_경우에만_맞는_말은_조건을_함께_쓴다(title, text, shown):
+    law = ask.Law(title, None, "요구 서면 30일이 되는 날", 1, "law", None, None)
+    assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), "", {"1": law}, {}, False) is shown
