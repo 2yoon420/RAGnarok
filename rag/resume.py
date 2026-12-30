@@ -183,13 +183,21 @@ def _quote(numbers: list[int], spans: list[tuple[int, int]], resume: str) -> str
 
 
 _NEEDED = re.compile(r"(\d+)\s*(?:[~\-–]\s*\d+\s*)?(년|개월)\s*(?:이상|차\s*이상|[~\-–])|(\d+)\s*[~\-–]\s*\d+\s*(년|개월)")
-_LENGTH = re.compile(r"(?<!\d)(\d{1,2})\s*(년|개월)(?!\s*전)")
-_DATE = r"((?:19|20)\d\d)\s*[.년/\-]\s*(\d{1,2})\s*월?\.?"
+# "24년 3월", "24년에"의 24년은 일한 기간이 아니라 연도다. "10년에 걸쳐"는 기간이다.
+_SHORT_YEAR = r"(?<!\d)\d\d\s*년(?=\s*\d{1,2}\s*월|\s*(?:상|하)반기|\s*[~\-–]|부터|까지|에(?!\s*걸쳐))"
+_LENGTH = re.compile(rf"(?!{_SHORT_YEAR})(?<!\d)(\d{{1,2}})\s*(년|개월)(?!\s*전)")
+_DATE = r"((?:19|20)\d\d|(?<!\d)\d\d(?=\s*년))\s*[.년/\-]\s*(\d{1,2})\s*월?\.?"
 _RANGE = re.compile(_DATE + r"\s*(?:부터|[~\-–])\s*" + _DATE)
 
 
 def _months(count: str, unit: str) -> int:
     return int(count) * (12 if unit == "년" else 1)
+
+
+def _full_year(year: str) -> int:
+    """"24"는 2024, "98"은 1998."""
+    number = int(year)
+    return number if number >= 100 else number + (2000 if number < 70 else 1900)
 
 
 def needed_months(requirement: str) -> int | None:
@@ -203,7 +211,7 @@ def needed_months(requirement: str) -> int | None:
 def written_months(text: str) -> int | None:
     """문장에 적힌 기간의 합. 적혀 있지 않으면 None."""
     total = [
-        (int(y2) - int(y1)) * 12 + int(m2) - int(m1) + 1 for y1, m1, y2, m2 in _RANGE.findall(text)
+        (_full_year(y2) - _full_year(y1)) * 12 + int(m2) - int(m1) + 1 for y1, m1, y2, m2 in _RANGE.findall(text)
     ]
     total += [_months(count, unit) for count, unit in _LENGTH.findall(_RANGE.sub(" ", text))]
     return sum(total) if total else None
