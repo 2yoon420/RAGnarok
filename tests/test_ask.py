@@ -1315,6 +1315,8 @@ PENALTY = make_law(ask.PENALTY_CLAUSE_LAW, "사용자는 근로계약 불이행�
 
 @pytest.mark.parametrize("text, kept", [
     ("회사는 위약금을 미리 정하는 계약을 맺을 수 없어요.", True),
+    ("교육비를 반환하는 약정은 위약 예정 금지 조항의 적용 대상이 아니에요.", False),
+    ("위약금을 미리 정하는 계약은 금지하지만, 교육비 반환 약정에 대해서는 규정하지 않아요.", True),
     ("그 약정은 무효예요.", False), ("교육비를 돌려주지 않아도 돼요.", False),
     ("회사는 손해배상을 청구할 수 없어요.", False), ("위약금을 낼 의무가 없어요.", False),
 ])
@@ -1375,3 +1377,76 @@ def test_수습_급여를_법령과_함께_답해도_공고를_빠뜨리지_않�
     sentences = [ask._Sentence(text="월급의 85%를 받아요.", refs=["계b"]), ask._Sentence(text="최저임금의 90% 이상이에요.", refs=["1"])]
     ask._add_posting_line(sentences, question, documents)
     assert [s.refs for s in sentences] == ([["계b"], ["공b"], ["1"]] if added else [["계b"], ["1"]])
+
+
+@pytest.mark.parametrize("title, text, kept", [
+    ("제60조제2항", "매월 개근(출근일 80% 이상)해야 해요.", False),
+    ("제60조제2항", "1개월 동안 출근률이 80% 이상인 경우에만 연차가 부여돼요.", False),
+    ("제60조제2항", "각 월에 80% 이상 출근하고 개근해야 해당 일수를 부여받아요.", False),
+    ("제60조제2항", "출근률이 80% 미만이면 연차가 부여되지 않을 수 있어요.", False),
+    ("제60조제2항", "1년 미만이거나 80% 미만 출근하면 개근한 1개월마다 1일씩 연차가 주어져요.", True),
+    ("제60조제2항", "1개월 개근하면 1일이고, 1년간 80% 이상 출근하면 15일이에요.", True),
+    ("제60조제2항", "출근율이 80% 미만이면 15일의 연차는 받지 못해요.", True),
+    ("제61조제1항", "회사가 서면으로 촉구하고, 그 후에도 사용자가 사용 시기를 정하지 않으면 보상 의무가 없어요.", False),
+    ("제61조제1항", "회사가 촉구했는데도 근로자가 정하지 않아 회사가 쓸 날을 알리면 보상 의무가 없어요.", True),
+    ("제26조", "근로기간이 3개월 미만이면 해고 예고 없이 30일분 통상임금만 지급하면 돼요.", False),
+    ("제26조", "3개월 미만이면 해고예고수당을 받을 수 있어요.", False),
+    ("제26조", "3개월 미만이면 해고예고수당을 받을 수 없어요.", True),
+    ("제26조", "3개월 미만이면 예고하지 않아도 되고 30일분 통상임금을 지급할 필요도 없어요.", True),
+    ("제26조", "30일 전에 예고하지 않으면 30일분 통상임금을 지급해야 하지만, 3개월 미만이면 예외예요.", True),
+])
+def test_연차와_해고_예고의_조건을_바꿔_쓴_문장을_뺀다(title, text, kept):
+    laws = {"제60조제2항": "1년 미만인 근로자 또는 1년간 80퍼센트 미만 출근한 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다. 1년간 80퍼센트 이상 출근한 근로자에게 15일",
+            "제61조제1항": "사용자가 서면으로 촉구하였음에도 근로자가 사용하지 아니하면 보상할 의무가 없다",
+            "제26조": "30일 전에 예고하지 아니하면 30일분 이상의 통상임금을 지급하여야 한다. 3개월 미만인 경우에는 그러하지 아니하다"}
+    law = make_law(f"근로기준법 {title}", laws[title])
+    assert ask._is_supported(ask._Sentence(text=text, refs=["1"]), "알려 주세요", {"1": law}, {}, False) is kept
+
+
+@pytest.mark.parametrize("question, fixed", [
+    ("연차를 안 쓰면 회사가 무조건 돈으로 줘야 하죠?", True), ("남은 연차는 해가 바뀌면 사라지나요?", True),
+    ("연차를 쓰라는 메일에 답을 안 했어요. 보상은 못 받나요?", True), ("연차를 쓰면 월급에서 돈을 빼나요?", False),
+    ("퇴사할 때 남은 연차는 돈으로 받나요?", False), ("안 쓴 연차수당은 얼마인가요?", False),
+    ("연차를 못 쓰게 하면 어떻게 하나요?", False), ("계약서에 안 쓴 연차 보상이 있나요?", False),
+])
+def test_안_쓴_연차의_보상은_정해_둔_답을_쓴다(question, fixed, model, monkeypatch):
+    assert bool(ask._UNUSED_LEAVE.search(question)) is fixed
+    laws = [make_law(title, "원문", 5) for title in ask.UNUSED_LEAVE_LAWS]
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: laws if list(titles) == list(ask.UNUSED_LEAVE_LAWS) else real(titles))
+    if fixed:
+        assert answer_question(question, "", "", "5~29명")["answer"] == ask.UNUSED_LEAVE_ANSWER
+        # 4명 이하인 회사에는 적용되지 않는 조항이고, 규모를 모르면 조건을 붙여야 한다
+        for size in ("4명 이하", "모름"):
+            assert answer_question(question, "", "", size)["answer"] != ask.UNUSED_LEAVE_ANSWER
+
+
+def test_개근을_잘못_쓴_문장이_빠져도_한_달에_하루라고_알린다(model, monkeypatch):
+    law = make_law("근로기준법 제60조제2항", "1년 미만인 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다")
+    real = ask.get_laws
+    monkeypatch.setattr(ask, "get_laws", lambda titles: ([law] if law.title in titles else []) + [x for x in real(titles) if x.title != law.title])
+    model.sentences = [("매월 개근(출근일 80% 이상)해야 해요.", [law.title])]
+    result = answer_question("입사한 지 6개월인데 연차가 며칠 생기나요?", POSTING, CONTRACT, "30명 이상")
+    assert result["answer"].startswith(ask.FIRST_YEAR_LEAVE) and "80%" not in result["answer"]
+    # 맞는 말을 이미 했으면 되풀이하지 않는다
+    model.sentences = [("1개월 개근할 때마다 1일이 생겨요.", [law.title])]
+    assert ask.FIRST_YEAR_LEAVE not in answer_question("입사한 지 6개월인데 연차가 며칠 생기나요?", POSTING, CONTRACT, "30명 이상")["answer"]
+
+
+@pytest.mark.parametrize("question, kept", [
+    ("일한 지 두 달 된 수습인데 예고 없이 해고하면 30일치 월급을 받나요?", True),
+    ("수습 중에는 이유 없이 해고해도 되나요?", False), ("입사한 지 12개월인데 해고예고수당을 받나요?", False),
+])
+def test_3개월이_안_됐다고_적은_사람에게만_그_결론을_말한다(question, kept):
+    law = make_law("근로기준법 제26조", "30일 전에 예고하지 아니하면 30일분 이상의 통상임금을 지급하여야 한다. 3개월 미만인 경우에는 그러하지 아니하다")
+    sentence = ask._Sentence(text="3개월 미만 근무했으므로 예고 없이 해고해도 30일분 통상임금을 지급받지 않아요.", refs=["1"])
+    assert ask._is_supported(sentence, question, {"1": law}, {}, False) is kept
+
+
+@pytest.mark.parametrize("question, fixed", [
+    ("사직서를 냈는데 연차가 8일 남았어요. 돈으로 받을 수 있나요?", True), ("계약이 끝날 때 못 쓴 연차는 사라지나요?", True),
+    ("퇴사할 때 남은 연차는 돈으로 받나요?", True), ("그만두면 안 쓴 연차는 어떻게 되나요?", True),
+    ("퇴사하면 퇴직금과 남은 연차는 언제 받나요?", False), ("퇴사 전에 연차를 써도 되나요?", False),
+])
+def test_그만둘_때_남은_연차는_조문에_없다고_알린다(question, fixed):
+    assert bool(ask._LEAVE_AT_EXIT.search(question)) is fixed and not ask._UNUSED_LEAVE.search(question)
