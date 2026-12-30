@@ -16,14 +16,14 @@ HISTORY = [{"question": "직원 3명인 회사도 연차가 있나요?", "answer
 def model(monkeypatch):
     """받은 글을 users에, rag/ask.py가 받은 질문을 asked에 남긴다. 모델은 reply를 답한다."""
     class Fake:
-        reply, missing = "", ""
+        reply, choices = "", []
 
     fake = Fake()
     fake.users, fake.asked = [], []
 
     def ask_json(task, system, user, schema, think=False):
         fake.users.append(user)
-        return schema(missing=fake.missing, question=fake.reply)
+        return schema(missing="", question=fake.reply, choices=fake.choices)
 
     def answer_question(question, posting, contract, company_size):
         fake.asked.append((question, posting, contract, company_size))
@@ -92,7 +92,7 @@ def test_잘못_고치면_이유를_알려_주고_한_번만_더_고친다(model
 
     def ask_json(task, system, user, schema, think=False):
         users.append(user)
-        return schema(missing="어느 회사인지", question=next(replies))
+        return schema(missing="", question=next(replies), choices=[])
 
     monkeypatch.setattr(llm, "ask_json", ask_json)
     assert ask("상여금은 언제 받나요?")["understood"] == "직원 3명인 회사의 상여금은 언제 받나요?"
@@ -117,7 +117,8 @@ def test_잘못_고치면_이유를_알려_주고_한_번만_더_고친다(model
     ("회사에서는 언제 줘요?", "회사는 퇴직금을 언제 줘요?")])
 def test_앞_대화를_가리키는_말만_바꾸면_고친_질문을_쓴다(model, question, reply):
     model.reply = reply
-    assert ask(question)["understood"] == model.asked[0][0] == reply
+    talk = [{"question": "계약서에 수습 기간이 있나요?", "answer": "네"}, *HISTORY]
+    assert ask(question, talk)["understood"] == model.asked[0][0] == reply
 
 
 def test_고치는_모델의_답이_형식에_맞지_않으면_원래_질문을_쓴다(model, monkeypatch):
@@ -141,12 +142,101 @@ def test_지시문의_예시를_베끼면_쓰지_않는다(model):
 
 
 @pytest.mark.parametrize("question, calls", [
-    ("그거 월급에 포함돼요?", 2), ("연장할 수 있나요?", 2), ("몇 개월이에요?", 2), ("그럼 5명이면요?", 2),
-    ("식대는 최저임금에 들어가나요?", 1), ("그럼 퇴직금은 언제 받나요?", 1)])
-def test_앞_대화가_필요한데_그대로_돌려주면_한_번_더_고친다(model, question, calls):
+    ("그거 매달 나오는 월급에 포함돼요?", 2), ("그때 회사가 정한 월급도 그대로 나와요?", 2),
+    # 주제가 빠졌는지는 모델에 맡긴다. 코드로 의심하면 멀쩡한 질문을 다시 고치게 된다
+    ("해고할 때 미리 알려야 하나요?", 1), ("식대는 최저임금에 들어가나요?", 1), ("그럼 퇴직금은 언제 받나요?", 1)])
+def test_앞_대화를_가리키는_말이_남으면_한_번_더_고친다(model, question, calls):
     model.reply = question
     assert ask(question)["understood"] is None
     assert len(model.users) == calls
+
+
+CHOICES = ["휴게시간에도 돈이 나와요?", "쉬는 날에도 돈이 나와요?"]
+
+
+def test_짧은_질문이_여러_뜻이면_답을_찾지_않고_되묻는다(model):
+    model.reply, model.choices = "휴게시간에도 돈이 나와요?", CHOICES
+    result = ask("돈은 나와요?")
+    assert result["notice"].startswith(chat.ASK_BACK) and all(choice in result["notice"] for choice in CHOICES)
+    assert (result["answer"], result["sources"], model.asked) == (None, [], [])
+
+
+@pytest.mark.parametrize("question, choices", [
+    ("얼마나 나와요?", CHOICES[:1]), ("얼마나 나와요?", [CHOICES[0], "직원 30명이면 돈이 나와요?"]),
+    ("얼마나 나와요?", [CHOICES[0], "기숙사에 들어가면 돈을 내나요?"]), ("회사가 쉬는 시간에도 돈을 주나요?", CHOICES)])
+def test_고를_것이_하나거나_질문이_길면_되묻지_않는다(model, question, choices):
+    model.reply, model.choices = question, choices
+    assert ask(question).get("notice") is None and len(model.asked) == 1
+
+
+@pytest.mark.parametrize("question, reply, asks", [
+    ("월급은요?", "월급은 얼마인가요?", True), ("알바도 돼요?", "알바도 가능한가요?", True), ("돈은 나와요?", "돈은 나와요?", True),
+    ("월급은요?", "직원 3명인 회사의 월급은 얼마인가요?", False), ("알바도 돼요?", "알바도 연차를 쓸 수 있나요?", False),
+    ("월급은 언제 나와요?", "월급은 언제 나와요?", False), ("얼마예요?", "월급은 얼마인가요?", True),
+    ("어디서 일해요?", "어디서 일해요?", False), ("며칠이에요?", "연차는 며칠인가요?", False)])
+def test_여러_뜻인_짧은_질문을_앞_대화와_잇지_못하면_되묻는다(model, question, reply, asks):
+    model.reply = reply
+    result = ask(question)
+    assert bool(result.get("notice")) is asks and bool(model.asked) is not asks
+    assert not asks or (reply in result["notice"]) is (reply != question)
+
+
+def test_대화에_없는_조건을_지어낸_선택지로는_되묻지_않는다(model):
+    model.reply = "위약금을 내야 하나요?"
+    model.choices = ["계약을 해지하면 위약금을 내야 하나요?", "근무지를 변경하면 위약금을 내야 하나요?"]
+    assert ask("위약금을 내야 하나요?").get("notice") is None
+
+
+def test_되물은_뒤에는_또_되묻지_않고_합쳐서_답한다(model):
+    model.reply, model.choices = "휴게시간에도 돈이 나와요?", CHOICES
+    asked_back = ask("돈은 나와요?")["notice"]
+    result = ask("휴게시간이요", [{"question": "돈은 나와요?", "answer": asked_back}])
+    assert result["understood"] == model.reply
+    assert asked_back in model.users[1]
+
+
+def test_원래대로는_주제가_아니어서_바뀌어도_고친_질문을_쓴다(model):
+    model.reply = "수습 기간이 끝나면 원래 월급을 주나요?"
+    talk = [{"question": "수습 때 월급을 깎을 수 있나요?", "answer": "네"}]
+    assert ask("끝나면 원래대로 줘요?", talk)["understood"] == model.reply
+    assert len(model.users) == 1
+
+
+def test_되물은_말에_낱말로_답하면_앞의_질문과_합친다(model):
+    model.reply = "퇴직금은 얼마인가요?"
+    turn = {"question": "얼마예요?", "answer": f"{chat.ASK_BACK} 예를 들어 주제를 함께 적어 주세요."}
+    assert ask("퇴직금이요", [turn])["understood"] == model.reply
+    assert len(model.users) == 1
+
+
+def test_되물은_말에_답해도_앞에서_묻던_내용은_바꾸지_않는다(model):
+    model.reply = "휴게시간은 얼마인가요?"
+    result = ask("휴게시간이요", [{"question": "돈은 나와요?", "answer": f"{chat.ASK_BACK} 이런 질문인가요?"}])
+    assert result["understood"] is None and len(model.users) == 2
+
+
+def test_주제가_없는_선택지는_보여_주지_않는다(model):
+    model.reply = "무엇의 가격인가요?"
+    assert "무엇의" not in ask("얼마예요?")["notice"]
+
+
+def test_앞_대화를_가리키는_짧은_질문을_고치지_못하면_되묻는다(model):
+    model.reply = "그거 돼요?"
+    assert ask("그거 돼요?")["notice"].startswith(chat.ASK_BACK) and model.asked == []
+
+
+@pytest.mark.parametrize("question, asks", [
+    ("얼마예요?", True), ("월급은요?", True), ("그거 돼요?", True), ("몇 개월이에요?", True),
+    ("언제 월급 주나요?", False), ("어디서 일해요?", False),
+    ("밥 먹을 시간 주나요?", False), ("퇴직금 얼마예요?", False), ("식대는 최저임금에 들어가나요?", False)])
+def test_주제가_빠진_첫_질문은_모델을_부르지_않고_되묻는다(model, question, asks):
+    result = ask(question, [])
+    assert bool(result.get("notice")) is asks and bool(model.asked) is not asks and model.users == []
+
+
+def test_인사는_앞_대화로_치지_않는다(model):
+    ask("연차가 있나요?", [{"question": "안녕하세요", "answer": chat.GUIDE}])
+    assert model.users == []
 
 
 def test_개인정보를_가리고_보낸다(model):
@@ -216,7 +306,7 @@ def retry(monkeypatch):
     def ask_json(task, system, user, schema, think=False):
         fake.tracing.append(tracing_is_enabled())
         if schema is chat._Question:
-            return schema(missing="무엇을 묻는지", question=fake.rewritten)
+            return schema(missing="", question=fake.rewritten, choices=[])
         fake.changed.append(user)
         return schema(searchable=fake.searchable, question=fake.reply)
 
@@ -248,7 +338,7 @@ def test_다시_찾기는_한_번만_한다(retry):
 
 def test_이어지는_질문은_고친_질문을_바꿔_다시_찾는다(retry):
     retry.rewritten = "알바 중에 밥 먹을 시간을 주나요?"
-    assert ask("그럼 밥은요?")["understood"] == LAW_QUESTION
+    assert ask("그럼 밥 먹는 시간은 어떻게 돼요?")["understood"] == LAW_QUESTION
     assert retry.asked == [retry.rewritten, LAW_QUESTION] and retry.rewritten in retry.changed[0]
 
 

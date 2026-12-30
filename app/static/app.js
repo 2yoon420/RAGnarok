@@ -343,8 +343,8 @@ async function ask(question, again) {
   const kind = mode, s = sessions[kind];
   if (s.thread.some((t) => t.pending)) return;
   if (again) s.thread.splice(s.thread.indexOf(again), 1);
-  // 서버는 대화를 저장하지 않으므로 최근 대화를 함께 보낸다. 실패했거나 안내만 나온 질문은 뺀다
-  const history = s.thread.filter((t) => "found" in t && !t.notice).slice(-5).map((t) => ({ question: t.understood || t.question, answer: t.answer ?? null }));
+  // 서버는 대화를 저장하지 않으므로 최근 대화를 함께 보낸다. 실패한 질문은 뺀다. 안내는 서버가 되물은 말일 수 있어 함께 보낸다
+  const history = s.thread.filter((t) => "found" in t).slice(-5).map((t) => ({ question: t.understood || t.question, answer: t.answer ?? t.notice ?? null }));
   const turn = { question, pending: true };
   s.thread.push(turn);
   s.used.push(question);
