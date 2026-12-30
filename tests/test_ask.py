@@ -1,6 +1,7 @@
 """질문에 답하기를 가짜 모델과 가짜 벡터 DB로 확인한다. 공고와 계약서는 직접 지은 글이다."""
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -423,6 +424,8 @@ def test_다친_이야기가_없으면_산재_보상_조항을_주지_않는다(
         ("연차를 못 쓰게 해요", "근로기준법 제60조제5항", "막대한 지장이 없으면 시기를 변경할 수 없어요.", True),
         ("몇 시간 일하나요?", "근로기준법 제51조제1항", "일주일에 최대 48시간까지 일할 수 있어요.", False),
         ("안 쓴 연차는요?", "근로기준법 제61조제1항", "귀책사유가 없을 경우 보상 의무가 없고, 조치를 하면 보상하지 않아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "회사が 파산하면 임금을 먼저 받아요.", False),
+        ("회사가 망하면요?", "근로기준법 제38조제1항", "회사가 파산하면 임금을 먼저 받아요.", True),
         ("월급을 미리 받나요?", "근로기준법 제45조", "비상(非常)한 경우에는 청구하면 미리 받아요.", True),
         ("고등학생도 밤에 일하나요?", "근로기준법 제70조제2항", "본인의 동의와 장관의 인가가 있어야 해요.", True),
         ("계약이 끝났어요", "기간제법 제4조제2항", "2년 이상 일하면 기간의 정함이 없는 계약으로 봐요.", False),
@@ -1274,6 +1277,18 @@ def test_문서의_시각에서_휴게시간을_빼고_센다(line, hours):
 def test_18세_미만의_야간과_휴일근로는_정해_둔_답을_쓴다(question, fixed):
     assert bool(ask._MINOR_AT_NIGHT.search(question)) is fixed
     assert "18세 미만" in ask.MINOR_ANSWER and "인가" in ask.MINOR_ANSWER
+
+
+@pytest.mark.parametrize("question, grade", [
+    ("일주일 중 3일만 야간 근무를 하는데 연차가 생기나요?", False), ("야간 근무 중 1시간은 쉴 수 있나요?", False),
+    ("한 달 중 3번은 주말에 일해야 하나요?", False), ("5명 중 3명이 밤에 일해도 되나요?", False),
+    ("1년 중 3개월만 야간 근무해도 되나요?", False), ("일주일 중 2일은 휴일로 쉬어야 하나요?", False),
+    ("중3인데 주말에 알바해도 되나요?", True), ("고 3 학생인데 주말에 근무해도 되나요?", True),
+    ("고3일 때 밤에 일해도 되나요?", True), ("고3 일요일에 일해도 되나요?", True), ("고1 주말 알바 되나요?", True),
+])
+def test_며칠_중_며칠이라는_말을_학년으로_읽지_않는다(question, grade):
+    assert bool(re.search(ask._MINOR, question)) is grade
+    assert bool(ask._MINOR_AT_NIGHT.search(question)) is grade
 
 
 def test_몇_명부터_적용되는지_물으면_저장된_값으로_답한다(model):
