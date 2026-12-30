@@ -161,3 +161,23 @@ def test_단시간_근로자에게는_정한_시간을_넘기면_더_받는다�
 @pytest.mark.parametrize("question", ["초과근무를 하면 얼마를 더 받나요?", "알바 야간수당은 얼마인가요?"])
 def test_단시간_근로자의_초과근로가_아니면_덧붙이지_않는다(question):
     assert c.PART_TIME_NOTE not in c.calculate(question)[0]
+
+
+def test_주말이라는_말만으로는_휴일근로로_계산하지_않는다():
+    question = "시급 12,000원 주말 알바인데 주말에 8시간 일하면 얼마를 받나요?"
+    answer, _ = c.calculate(question)
+    assert c.WEEKEND_NOTE in answer and answer.endswith(c.EXTRA_FORMULA) and "144,000" not in answer
+    # 상시 4명 이하 회사는 가산이 없어 휴일인지 몰라도 금액이 같다
+    assert "96,000원" in c.calculate(question, premium=False)[0]
+    # 휴일근로라고 밝히면 계산한다
+    assert "144,000원" in c.calculate("시급 12,000원인데 주말에 휴일근로 8시간 하면 얼마를 받나요?")[0]
+
+
+def test_시간제_근로자의_월급은_209시간으로_나누지_않는다():
+    assert "209시간" not in c.calculate("시간제로 월급 100만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
+
+
+@pytest.mark.parametrize("words", ["탄력적 근로시간제로", "선택적 근로 시간제로", "유연근무시간제로", "파트장이고", "시간제한 없이"])
+def test_시간제_근로자가_아닌_말은_그대로_계산한다(words):
+    answer = c.calculate(f"{words} 월급 300만원 받는데 연장근로 2시간 하면 얼마를 받나요?")[0]
+    assert "43,062원" in answer and c.PART_TIME_NOTE not in answer

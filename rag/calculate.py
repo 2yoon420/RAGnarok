@@ -64,7 +64,8 @@ EXTRA_FORMULA = f"""{FIVE_OR_MORE}
 
 # 하루 8시간을 넘긴 연장근로만 말하면, 짧게 일하는 사람은 더 받지 못하는 것으로 읽는다.
 PART_TIME_NOTE = """단시간 근로자(같은 일을 하는 직원보다 한 주에 짧게 일하기로 한 사람)는 계약으로 정한 시간을 넘겨 일하면, 하루 8시간이 안 돼도 통상임금의 50% 이상을 더 받아요."""
-_PART_TIMER = r"아르바이트|알바|단시간|시간제|파트 ?타임|파트타이머"
+# 원래 일하기로 한 주말은 휴일이 아니다.
+WEEKEND_NOTE = "주말이라고 모두 휴일근로는 아니에요. 원래 일하기로 한 날이면 평소 근무이고, 쉬기로 정한 휴일에 일했을 때 휴일근로예요."
 _OVER = r"연장|야근|잔업|초과|추가"
 
 REST_FORMULA = """주휴수당은 1주에 하루 주는 유급휴일의 임금이고, 시급 × 1일 소정근로시간으로 계산해요.
@@ -89,7 +90,8 @@ REST_UNCLEAR = r"일당|일급|주급|세후|실수령|한 ?달|매달|매월|�
 WEEK_HOURS = re.compile(r"(?:주당|일주일에|1주일에|1주에|1주|주에|주)\s*(\d+(?:\.\d+)?)\s*시간")
 DAY_HOURS = re.compile(r"(?:하루에|하루|1일)\s*(\d+(?:\.\d+)?)\s*시간")
 WEEK_DAYS = re.compile(r"(?:일주일에|1주일에|1주에|1주|주에|주)\s*([1-7])\s*일")
-PART_TIME = r"아르바이트|알바|단시간|파트"
+# "탄력적 근로시간제"와 "파트장"은 짧게 일한다는 말이 아니다.
+PART_TIME = r"아르바이트|알바|단시간|(?<!근로)(?<!근무)(?<!근로 )(?<!근무 )시간제(?!한)|파트(?!장|너)"
 FULL_TIME_NOTE = f"통상임금이 아닌 돈이 섞여 있지 않고 주 40시간(유급 주휴를 합쳐 월 {MONTH_HOURS}시간) 일한다고 보고 계산한, 세금을 떼기 전 금액이에요."
 
 
@@ -176,12 +178,13 @@ def extra_work(question, premium=True):
     else:
         hours = Fraction(hours) + (Fraction(1, 2) if half else Fraction(int(minutes or 0), 60))
     night = "야간" in question
-    holiday = re.search(r"(?<!주)휴일|주말", question)
+    holiday = re.search(r"(?<!주)휴일", question) or re.search(r"주말", question)
     over = re.search(_OVER, question)
     if not 0 < hours <= (24 if holiday else 200):
         return None
     # 휴일 연장근로는 앞서 일한 시간을, 주말은 휴일인지를 알아야 한다.
-    if premium and ((holiday and over) or ("주말" in question and hours > 8)):
+    weekend = "주말" in question
+    if premium and ((holiday and over) or (weekend and (hours > 8 or holiday[0] == "주말"))):
         return None
 
     kind, amount, _ = wage
@@ -260,8 +263,12 @@ def calculate(question: str, premium: bool = True) -> tuple[str, tuple[str, ...]
     if re.search(SEVERANCE, question):
         return severance(question) or SEVERANCE_FORMULA, SEVERANCE_LAWS
     if re.search(EXTRA_WORK, question):
-        answer = extra_work(question, premium) or (EXTRA_FORMULA if premium else PLAIN_FORMULA)
-        if premium and re.search(_PART_TIMER, question) and re.search(_OVER, question):
+        answer = extra_work(question, premium)
+        if not answer:
+            answer = EXTRA_FORMULA if premium else PLAIN_FORMULA
+            if premium and "주말" in question:
+                answer = f"{WEEKEND_NOTE}\n{answer}"
+        if premium and re.search(PART_TIME, question) and re.search(_OVER, question):
             return f"{PART_TIME_NOTE}\n{answer}", PART_TIME_LAWS + EXTRA_LAWS
         return answer, EXTRA_LAWS if premium else PLAIN_LAWS
     return None
