@@ -137,7 +137,7 @@ tasks/              PRD와 작업 목록 (각자)
 
 ## Git
 
-브랜치는 세 가지를 쓴다. GitHub 기본 브랜치는 `develop`이다.
+브랜치는 세 가지를 쓴다. GitHub 기본 브랜치는 `main`이다. 그래서 저장소를 새로 받으면 `main`이 나오고, 새 PR의 base도 `main`으로 먼저 잡힌다. 개발은 `develop`으로 옮겨서 하고, 기능 PR의 base는 `develop`으로 바꾼다.
 
 | 브랜치 | 용도 |
 |---|---|
